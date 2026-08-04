@@ -257,3 +257,9 @@ Transmission type is significantly associated with combined fuel efficiency, wit
 Tree-based models, especially XGBoost and Random Forest, outperform linear models, indicating that nonlinear relationships and interactions improve prediction of annual fuel cost.
 
 For consumers, the most practical takeaway is that combined MPG is the single most useful specification for estimating annual fuel cost. For manufacturers and policymakers, the results highlight the value of powertrain efficiency, transmission technology, and right-sized engine design.
+
+## License
+
+This project is licensed under the MIT License. See [LICENSE](LICENSE) for details.
+
+The EPA Fuel Economy dataset is included for analysis and reproducibility and may be subject to its own data terms.
