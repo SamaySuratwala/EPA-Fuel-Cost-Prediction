@@ -1,0 +1,768 @@
+---
+title: Predicting Annual Fuel Costs and Analyzing the Impact of Vehicle Characteristics
+  on Fuel Efficiency
+author: "Samay Suratwala"
+date: "`r Sys.Date()`"
+output:
+  html_document: default
+  pdf_document: default
+  word_document: default
+---
+
+```{r setup, include=FALSE}
+suppressPackageStartupMessages(library(tidyverse))
+suppressPackageStartupMessages(library(randomForest))
+suppressPackageStartupMessages(library(broom))
+suppressPackageStartupMessages(library(janitor))
+suppressPackageStartupMessages(library(funModeling))
+suppressPackageStartupMessages(library(skimr))
+suppressPackageStartupMessages(library(readxl))
+suppressPackageStartupMessages(library(readr))
+suppressPackageStartupMessages(library(lubridate))
+suppressPackageStartupMessages(library(DataExplorer))
+suppressPackageStartupMessages(library(dlookr))
+suppressPackageStartupMessages(library(knitr))
+suppressPackageStartupMessages(library(gt))
+suppressPackageStartupMessages(library(ggridges))
+suppressPackageStartupMessages(library(PerformanceAnalytics))
+suppressPackageStartupMessages(library(tidymodels))
+suppressPackageStartupMessages(library(vip))
+suppressPackageStartupMessages(library(rpart.plot))
+suppressPackageStartupMessages(library(ranger))
+suppressPackageStartupMessages(library(xgboost))
+suppressPackageStartupMessages(library(rstanarm))
+suppressPackageStartupMessages(library(quantreg))
+suppressPackageStartupMessages(library(kableExtra))
+
+knitr::opts_chunk$set(
+  echo = FALSE, 
+  message = FALSE, 
+  warning = FALSE, 
+  comment = FALSE,
+  fig.width = 6,        # Smaller physical width magnifies text
+  fig.height = 4,       # Smaller physical height
+  out.width = "85%",    # Stretches the plot nicely across the web page
+  fig.retina = 2        # Ensures the plot stays crystal clear and crisp
+)
+```
+
+```{r data-load, include=FALSE}
+cars_fe <- read.csv("2025 Fuel Economy Dataset(FEguide).csv") |> 
+  clean_names() |> 
+  mutate(across(where(is.character), ~ str_squish(.))) |> 
+  mutate(across(where(is.character),
+                ~ na_if(.x, ""))) |> 
+  mutate(across(where(is.character),
+                ~ case_when(
+                  .x %in% c("", " ", "NA", "NULL", "N/A", "?", "-") ~ NA_character_,
+                  TRUE ~ .x)))
+
+cars_fe <- cars_fe |> 
+  mutate(
+    across(where(is.character), as.factor),
+    release_date = as.Date(release_date, format = "%m/%d/%Y")
+  )
+
+cars_fe_num_data <- cars_fe |> 
+  select_if(is.numeric)
+```
+
+## Introduction
+
+The total cost of vehicle ownership extends well beyond the sticker price. Fuel expenses, in particular, represent one of the largest recurring costs an owner faces over the life of a car, and unlike the purchase price, they are subject to volatile market forces, regulatory shifts, and the compounding effect of thousands of miles driven each year. As gasoline prices remain unpredictable and environmental policy increasingly shapes the automotive landscape, the ability to understand—and ultimately predict—what drives annual fuel cost has become a practical necessity for consumers, engineers, and policymakers alike.
+
+This study draws on the **2025 EPA Fuel Economy Guide**, a comprehensive dataset covering hundreds of vehicle configurations across dozens of manufacturers and body classes. Two research questions anchor the analysis:
+
+1. **Prediction:** Can a parsimonious set of measurable vehicle characteristics reliably predict a vehicle's annual fuel cost?
+2. **Association:** Is there a statistically significant association between transmission type and combined (city/highway) fuel efficiency?
+
+The first question is inherently predictive and multivariate. Annual fuel cost is shaped by engine architecture, drivetrain layout, vehicle class, and the resulting fuel efficiency, so isolating the contribution of each factor requires a modeling framework that can handle both continuous and categorical predictors. The second question is inferential: transmission technology has evolved considerably—from traditional manuals to continuously variable transmissions (CVTs) and automated manuals—and understanding whether these engineering choices translate into measurable efficiency differences is relevant to both buyers and regulators.
+
+The findings carry practical weight. Consumers can use them to identify which specifications most directly affect long-term fuel spending, rather than relying on marketing narratives. Manufacturers can see which design levers—engine downsizing, transmission calibration, drivetrain configuration—yield the largest efficiency dividends. Policymakers evaluating CAFE standards or emissions targets gain a data-driven picture of where the strongest efficiency gains are achievable. In short, this analysis aims to turn a government testing dataset into actionable insight at the intersection of cost and efficiency.
+
+## Data
+
+### Source and Scope
+
+The data originate from the **2025 EPA Fuel Economy Guide**, published annually by the U.S. Environmental Protection Agency. Each year the EPA conducts standardized laboratory tests on every new vehicle sold in the United States, producing verified city, highway, and combined fuel-economy ratings. Because these measurements follow a uniform federal protocol, they offer a level of consistency and comparability that manufacturer-reported figures cannot match. Using this source ensures that every observation in the analysis rests on the same testing methodology.
+
+### Unit of Observation
+
+Each row represents a **unique vehicle configuration**: a specific combination of manufacturer, division, carline, engine displacement, cylinder count, transmission, drivetrain, and body class. After cleaning, the dataset contains **868 observations** spanning **23 manufacturers** and **20 distinct vehicle classes**, from two-seat sports cars to full-size pickup trucks. This granularity is important because it allows me to compare, for example, a turbocharged four-cylinder SUV against a naturally aspirated V6 SUV while holding manufacturer and class constant.
+
+### Key Variables
+
+The analysis centers on the following variables:
+
+- **`annual_fuel_cost`** – the EPA-estimated annual fuel expenditure, serving as the primary response variable.
+- **`comb_fe`**, **`city_fe`**, **`hwy_fe`** – combined, city, and highway fuel efficiency in miles per gallon.
+- **`engine_displacement`** – engine size in liters, a proxy for potential energy demand.
+- **`num_of_cylinders`** – cylinder count, closely tied to engine output and fuel consumption.
+- **`trans_description`** – transmission type (e.g., manual, automatic, CVT, automated manual, semi-automatic).
+- **`drive_desc`** – drivetrain configuration (front-wheel drive, rear-wheel drive, all-wheel drive, four-wheel drive).
+- **`carline_class_desc`** – EPA vehicle class (e.g., Compact Cars, Small SUV 4WD, Standard Pick-up Trucks).
+- **`stop_start_system_status`** and **`air_aspiration`** – technological indicators capturing whether the vehicle employs idle-stop technology and whether the engine is naturally aspirated, turbocharged, or supercharged.
+
+The summary table and scatter plot below provide a first look at the distributions and the relationship between combined fuel efficiency and annual fuel cost.
+
+```{r summary-table}
+cars_fe_num_data |>
+  summarise(across(c(engine_displacement, comb_fe, annual_fuel_cost),
+                   list(Min = min, Mean = mean, Max = max, SD = sd),
+                   .names = "{.col}_{.fn}")) |>
+  pivot_longer(
+    everything(),
+    names_to = c("Feature", "Stat"),
+    names_pattern = "(.+)_(Min|Mean|Max|SD)"
+  ) |>
+  pivot_wider(names_from = Stat, values_from = value) |> 
+  gt() |> 
+  tab_header(
+    title = md("Summary Statistics for Key Quantitative Variables"),
+    subtitle = md("Fuel economy, engine displacement, and fuel cost across all 2025 vehicles")
+  ) |> 
+  fmt_number(columns = c(Min, Mean, Max, SD), decimals = 1) |> 
+  cols_label(
+    Feature = "Variable",
+    Min = "Minimum",
+    Mean = "Mean",
+    Max = "Maximum",
+    SD = "Std. Dev"
+  )
+```
+
+```{r scatter-afe-vs-combfe}
+cars_fe |>
+ ggplot(aes(x = comb_fe, y = annual_fuel_cost)) +
+ geom_point(alpha = 0.6) +
+ geom_smooth(se = TRUE) +
+ labs(
+   title = "Annual Fuel Cost vs. Combined Fuel Efficiency",
+   x = "Combined Fuel Efficiency (MPG)",
+   y = "Annual Fuel Cost (USD)"
+ ) +
+ theme_minimal()
+```
+
+The summary statistics reveal considerable spread in every key variable. Engine displacement ranges from 1.2 L (small turbocharged three-cylinders) to 8.0 L (large V8 and W16 engines), with a mean of roughly 3.0 L. Combined fuel efficiency spans 9 MPG at the low end—dominated by high-performance supercars—to 57 MPG at the high end, led by hybrid models such as the Toyota Prius. Annual fuel cost mirrors this range, from \$900 for the most efficient hybrids to \$7,100 for the least efficient exotics, with a mean near \$2,642 and a standard deviation of approximately \$784. The scatter plot makes the inverse relationship immediately visible: as combined MPG rises, annual fuel cost falls sharply, and the smoothing curve suggests the relationship is nonlinear, flattening at very high efficiency values. This curvature foreshadows the advantage that nonlinear models will later demonstrate over purely linear approaches.
+
+### Variable Roles and Analytical Rationale
+
+These variables divide naturally into two groups. **Physical and mechanical characteristics**—engine displacement, cylinder count, and drivetrain type—govern how much energy the vehicle demands and how that energy is delivered to the wheels. **Technological and design choices**—transmission architecture, air aspiration method, stop/start systems, and vehicle class—represent the engineering strategies manufacturers use to manage or reduce that demand. By including both groups, the models can separate the baseline cost associated with a vehicle's size and power from the incremental savings (or penalties) introduced by specific engineering decisions.
+
+The dataset's breadth across vehicle classes is a particular strength. Because it includes everything from subcompact hybrids to heavy-duty pickup trucks, the analysis can assess whether a design choice like switching from a conventional automatic to a CVT produces consistent efficiency gains across segments, or whether the benefit is confined to certain body styles. This diversity lends external validity to the findings.
+
+### Data Cleaning
+
+Initial exploratory analysis confirmed that the dataset is largely complete, but a few variables required attention. Most notably, `max_biodiesel_percent` was missing for more than 97 % of observations, reflecting the fact that very few 2025 vehicles are certified for biodiesel blends. Retaining such a sparse column would introduce noise without adding signal, so it was excluded. Similarly, `max_ethanol_percent` and `release_date` were not needed for the modeling objectives and were set aside. After cleaning, the working dataset retains all variables with substantive coverage and direct relevance to the two research questions.
+
+## Results
+
+### Overview of Analytical Strategy
+
+The results section proceeds in four stages. First, a **correlation matrix** quantifies the pairwise linear relationships among the numeric variables most relevant to fuel cost. Second, **side-by-side boxplots and a one-way ANOVA** test whether transmission type is significantly associated with combined fuel efficiency. Third, a **multiple linear regression** model estimates the joint effect of combined fuel efficiency, cylinder count, drivetrain, and vehicle class on annual fuel cost. Fourth, a **model comparison exercise** benchmarks seven algorithms—OLS, Elastic Net, Quantile Regression, Bayesian Regression, Decision Tree, Random Forest, and XGBoost—using cross-validation, and a **Random Forest variable-importance analysis** confirms which predictors matter most.
+
+### Correlation Analysis
+
+```{r correlation-matrix}
+num_data <- cars_fe_num_data |>
+  select(
+    annual_fuel_cost,
+    engine_displacement,
+    num_of_cylinders,
+    city_fe,
+    hwy_fe,
+    comb_fe
+  ) |>
+  na.omit()
+
+cor_matrix <- cor(num_data)
+cor_df <- as.data.frame(as.table(cor_matrix))
+
+ggplot(cor_df, aes(Var1, Var2, fill = Freq)) +
+  geom_tile() +
+  geom_text(aes(label = round(Freq, 2)), size = 3) +
+  scale_fill_gradient2(low = "blue", mid = "white", high = "red", midpoint = 0) +
+  labs(
+    title = "Correlation Matrix of Factors Affecting Fuel Cost",
+    x = "",
+    y = "",
+    fill = "Correlation"
+  ) +
+  theme_minimal() +
+  theme(axis.text.x = element_text(angle = 45, hjust = 1))
+```
+
+The correlation matrix confirms several relationships that align with physical intuition while also quantifying their strength. The three fuel-efficiency measures—city, highway, and combined MPG—are each **strongly negatively correlated** with annual fuel cost, with combined fuel efficiency showing a correlation of approximately −0.86. In practical terms, this means that vehicles achieving higher MPG ratings tend to incur substantially lower annual fuel expenses, and combined MPG alone explains roughly 74 % of the variance in annual fuel cost through a simple linear relationship. The near-perfect correlations among city, highway, and combined MPG (all above 0.95) indicate that these three measures carry largely redundant information; for modeling purposes, combined MPG is the most parsimonious choice.
+
+On the other side of the matrix, **engine displacement** and **number of cylinders** show moderate positive correlations with annual fuel cost (approximately 0.55–0.60) and moderate negative correlations with fuel efficiency (approximately −0.55 to −0.62). This pattern is consistent with the thermodynamic expectation that larger engines with more cylinders consume more fuel per mile. However, the correlations are not as extreme as those for MPG itself, suggesting that engine size is an indirect driver of cost: it raises cost primarily by lowering efficiency, but other factors—vehicle weight, aerodynamics, transmission calibration—also intervene. This observation motivates the inclusion of both MPG and cylinder count in the regression model, since each captures a distinct slice of the cost mechanism.
+
+### Transmission Type and Combined Fuel Efficiency
+
+```{r boxplot-trans}
+ggplot(cars_fe, aes(x=comb_fe, y=reorder(trans_description, -comb_fe))) +
+ geom_boxplot() +
+ labs(
+   title = "Comparing Fuel Efficiency Across Transmission Types",
+   x = "Combined Fuel Efficiency",
+   y = "Transmission Type"
+ ) +
+ scale_y_discrete(labels = function(x) str_wrap(x, width = 30)) +
+ theme_minimal() +
+ theme(axis.text.y = element_text(size = 8))
+```
+
+The boxplots reveal clear distributional differences across the seven transmission categories. **Continuously Variable Transmissions (CVTs)** and **selectable CVTs** occupy the upper range of combined MPG, with medians well above 30 MPG, reflecting their ability to keep the engine operating near its most efficient RPM at all speeds. **Automated manual transmissions** also perform well, with median combined efficiencies in the mid-to-upper 20s, benefiting from the mechanical efficiency of a manual gearbox combined with electronic shift optimization. **Semi-automatic** and **conventional automatic** transmissions show broader distributions and somewhat lower medians, consistent with the additional parasitic losses of torque converters. **Manual transmissions** display the widest spread, ranging from high-efficiency sports cars to low-efficiency performance models, suggesting that the driver's shifting behavior and the vehicle's tuning interact strongly. The lowest medians appear among vehicles with conventional automatics paired with large-displacement engines.
+
+These visual differences prompt the formal question: are the observed gaps statistically significant, or could they arise from random variation?
+
+### Engine Displacement and Annual Fuel Cost
+
+```{r reg-engine-size}
+ggplot(cars_fe, aes(x = engine_displacement, y = annual_fuel_cost)) +
+ geom_point() +
+ geom_smooth(method = "lm", se = FALSE, color = "blue") +
+ labs(
+   title = "Regression Line For Annual Fuel Cost Across Engine Sizes",
+   x = "Engine Displacement",
+   y = "Annual Fuel Cost"
+ )
+```
+
+The scatter plot with a fitted least-squares line shows a clear positive linear trend: as engine displacement increases from roughly 1 L to 8 L, annual fuel cost rises from the low \$1,000s to above \$5,000. The slope indicates that each additional liter of displacement is associated with an increase of several hundred dollars in expected annual fuel expenditure. There is noticeable vertical scatter at every displacement level, reflecting the influence of other factors—hybridization, turbocharging, vehicle weight, and drivetrain losses—that the single-predictor line cannot capture. Nonetheless, the overall trend is unambiguous and reinforces the correlation-matrix finding that engine size is a meaningful, if indirect, cost driver.
+
+### ANOVA: Transmission Type and Combined Fuel Efficiency
+
+```{r anova}
+aov_project <- aov(comb_fe ~ trans_description, data = cars_fe)
+aov_df <- tidy(aov_project)
+
+aov_df |> 
+  gt() |> 
+  tab_header(
+    title = md("Association between Transmission Type and Combined Fuel Efficiency"),
+    subtitle = md("ANOVA results. A small p-value indicates significant differences among transmission types.")
+  ) |> 
+  cols_label(
+    term = "Transmission Type",
+    df = "DF",
+    sumsq = "Sum Sq",
+    meansq = "Mean Sq",
+    statistic = "F value",
+    p.value = "p-value"
+  ) |> 
+  fmt_number(columns = c(sumsq, meansq, statistic), decimals = 2) |> 
+  fmt_number(columns = p.value, decimals = 4) |> 
+  tab_style(
+    style = list(cell_fill(color = "blue"), cell_text(weight = "bold")),
+    locations = cells_body(columns = p.value, rows = p.value < 0.05)
+  ) |> 
+  tab_footnote(footnote = "Blue cells indicate statistically significant (p < 0.05).")
+```
+
+The one-way ANOVA produces an F-statistic of approximately **111.48** with 6 and 861 degrees of freedom, yielding a p-value effectively equal to **zero** (well below any conventional significance threshold). This result provides overwhelming evidence to **reject the null hypothesis** that all transmission types share the same mean combined fuel efficiency. In other words, the type of transmission a vehicle uses is significantly associated with its fuel-economy performance. The between-group sum of squares (≈ 18,553) is large relative to the within-group sum of squares (≈ 23,881), indicating that a substantial share of the total variability in combined MPG is explained by transmission category alone. This finding validates the boxplot impressions and confirms that transmission technology is not merely a cosmetic specification but a genuine determinant of efficiency.
+
+### Multiple Linear Regression
+
+To move beyond single-variable associations and estimate the **joint, conditional effects** of multiple vehicle characteristics, I fit a multiple linear regression model predicting annual fuel cost from combined fuel efficiency, number of cylinders, drivetrain type, and a simplified vehicle-class indicator. The vehicle-class variable was collapsed into six interpretable groups (Passenger Car, Performance/Small, Pickup Truck, SUV/Crossover, Van/Minivan, and Other) to reduce the number of dummy variables and improve interpretability.
+
+```{r simplify-class, include=FALSE}
+cars_fe_simplified <- cars_fe |>
+  mutate(carline_class_desc = case_when(
+    grepl("SUV", carline_class_desc) ~ "SUV/Crossover",
+    grepl("Pick-up", carline_class_desc) ~ "Pickup Truck",
+    grepl("Minivan|van", carline_class_desc, ignore.case = TRUE) ~ "Van/Minivan",
+    carline_class_desc %in% c("Subcompact Cars", "Compact Cars", 
+                              "Midsize Cars", "Large Cars") ~ "Passenger Car",
+    carline_class_desc %in% c("Two Seaters", "Minicompact Cars") ~ "Performance/Small",
+    TRUE ~ "Other"
+  ))
+
+fe_model <- lm(
+  annual_fuel_cost ~ comb_fe +
+    num_of_cylinders  +
+    drive_desc +
+    carline_class_desc,
+  data = cars_fe_simplified
+)
+```
+
+```{r model-glance}
+model_glance <- glance(fe_model)
+
+model_glance |> 
+  select(r.squared, adj.r.squared, sigma, statistic, p.value, df, df.residual) |> 
+  gt() |> 
+  tab_header(
+    title = md("Multiple Linear Regression Model Fit"),
+    subtitle = md("Predicting annual fuel cost using combined FE, cylinders, drivetrain, and vehicle class")
+  ) |> 
+  cols_label(
+    r.squared = "R^2",
+    adj.r.squared = "Adjusted R^2",
+    sigma = "Residual Std. Error",
+    statistic = "F-statistic",
+    p.value = "Model p-value",
+    df = "Num DF",
+    df.residual = "Denom DF"
+  ) |> 
+  fmt_number(columns = everything(), decimals = 3) |> 
+  fmt_scientific(columns = p.value, decimals = 4)
+```
+
+The model achieves an **R² of 0.877** and an **adjusted R² of 0.876**, meaning that roughly 87.7 % of the variation in annual fuel cost is explained by the four predictor groups. The overall F-statistic is approximately **557** on 11 and 856 degrees of freedom with a p-value indistinguishable from zero, confirming that the model as a whole is highly significant. The residual standard error of about **\$276** indicates that, on average, the model's predictions deviate from actual fuel costs by roughly \$276—a reasonable margin given that annual fuel costs in the dataset range from \$900 to \$7,100.
+
+```{r model-coefficients}
+model_tidy <- tidy(fe_model)
+
+model_tidy |> 
+  gt() |> 
+  tab_header(
+    title = md("Multiple Linear Regression Coefficients"),
+    subtitle = md("Factors associated with annual fuel cost.")
+  ) |> 
+  cols_label(
+    term = "Predictor",
+    estimate = "Estimate",
+    std.error = "Std. Error",
+    statistic = "t value",
+    p.value = "p-value"
+  ) |> 
+  fmt_number(columns = c(estimate, std.error, statistic), decimals = 2) |> 
+  fmt_number(columns = p.value, decimals = 4) |> 
+  tab_style(
+    style = list(cell_fill(color = "blue"), cell_text(weight = "bold")),
+    locations = cells_body(columns = p.value, rows = p.value < 0.05)
+  ) |> 
+  tab_footnote(footnote = "Blue cells indicate statistically significant predictors (p < 0.05)")
+```
+
+The coefficient table tells a detailed story:
+
+- **Combined fuel efficiency (`comb_fe`)** carries an estimate of approximately **−73.13** (p < 0.0001), making it the single most influential predictor. Holding all else constant, each additional MPG of combined efficiency is associated with a reduction of about \$73 in annual fuel cost. This coefficient is both statistically significant and practically large: moving from 20 MPG to 30 MPG would predict a savings of roughly \$730 per year.
+
+- **Number of cylinders (`num_of_cylinders`)** has a positive estimate of about **160.04** (p < 0.0001), meaning each additional cylinder adds approximately \$160 to the expected annual fuel cost, even after controlling for combined MPG. This residual effect likely captures aspects of engine size, vehicle weight, and performance tuning that are not fully reflected in the MPG rating alone.
+
+- **Drivetrain type (`drive_desc`)** shows that, relative to the reference category (2-Wheel Drive, Front), **4-Wheel Drive** adds roughly \$149 (p ≈ 0.0002) and **All-Wheel Drive** adds roughly \$125 (p < 0.0001) to annual fuel cost. These premiums reflect the additional drivetrain losses and typically heavier curb weights of AWD/4WD systems. Rear-wheel drive and part-time 4WD are not significantly different from front-wheel drive at the 0.05 level.
+
+- **Vehicle class** reveals that **Performance/Small** vehicles (two-seaters, minicompacts) carry a premium of about \$353 relative to the "Other" reference group (p < 0.0001), likely because many are high-displacement, low-efficiency sports cars. **Pickup Trucks** show a coefficient of about −\$155 (p ≈ 0.011) and **Vans/Minivans** about −\$284 (p ≈ 0.011) relative to "Other," which may reflect the fact that the "Other" category includes some very high-cost exotic and specialty vehicles, pulling the reference mean upward. Passenger Cars and SUV/Crossovers are not significantly different from the reference.
+
+```{r plot-combfe}
+ggplot(cars_fe_simplified, aes(x = comb_fe, y = annual_fuel_cost)) +
+ geom_point(alpha = 0.4, color = "steelblue") +
+ geom_smooth(method = "lm", se = TRUE, color = "darkblue") +
+ labs(
+   title = "Annual Fuel Cost vs. Combined Fuel Efficiency",
+   subtitle = "Significant predictor (p < 0.0001), β = -73.13",
+   x = "Combined Fuel Efficiency (MPG)",
+   y = "Annual Fuel Cost (USD)"
+ ) +
+ theme_minimal()
+```
+
+The scatter plot with the fitted regression line and 95 % confidence band visually reinforces the dominant role of combined fuel efficiency. The negative slope is steep and the band is narrow, reflecting the precision of the estimate. Points cluster tightly around the line at moderate MPG values but fan out slightly at the extremes, hinting at mild heteroscedasticity that a nonlinear model might address.
+
+```{r plot-cylinders}
+ggplot(cars_fe_simplified, aes(x = num_of_cylinders, y = annual_fuel_cost)) +
+ geom_point(alpha = 0.4, color = "steelblue") +
+ geom_smooth(method = "lm", se = TRUE, color = "darkblue") +
+ labs(
+   title = "Annual Fuel Cost vs. Number of Cylinders",
+   subtitle = "Significant predictor (p < 0.0001), β = 160.04",
+   x = "Number of Cylinders",
+   y = "Annual Fuel Cost (USD)"
+ ) +
+ theme_minimal()
+```
+
+The cylinder-count plot shows the expected positive association, though with more scatter than the MPG plot. The spread at each cylinder level reflects the wide range of vehicle classes that share the same cylinder count—a turbocharged four-cylinder in a compact sedan behaves very differently from a four-cylinder in a mid-size SUV.
+
+```{r plot-drive}
+sig_drives <- c("4-Wheel Drive", "All Wheel Drive")
+
+cars_fe_simplified |>
+  filter(!is.na(drive_desc)) |>
+  mutate(significant = ifelse(drive_desc %in% sig_drives, "Significant (p < 0.05)", "Not Significant")) |>
+  ggplot(aes(x = reorder(drive_desc, annual_fuel_cost, median),
+             y = annual_fuel_cost,
+             fill = significant)) +
+  geom_boxplot(alpha = 0.8) +
+  scale_fill_manual(values = c("Significant (p < 0.05)" = "#1a6fc4", "Not Significant" = "gray70")) +
+  scale_x_discrete(labels = function(x) str_wrap(x, width = 15)) +
+  labs(
+    title = "Annual Fuel Cost by Drive Type",
+    subtitle = "Blue = statistically significant levels vs. reference (Front-Wheel Drive)",
+    x = "Drive Type",
+    y = "Annual Fuel Cost (USD)",
+    fill = NULL
+  ) +
+  theme_minimal() +
+  theme(legend.position = "bottom")
+```
+
+The drivetrain boxplots show that **4-Wheel Drive** and **All-Wheel Drive** configurations tend to have higher median fuel costs than front- or rear-wheel-drive vehicles, consistent with the regression coefficients. The boxes for AWD and 4WD are also shifted upward and exhibit wider interquartile ranges, reflecting the diversity of vehicle classes (from compact crossovers to full-size trucks) that use these drivetrains. Part-time 4WD, used primarily in off-road-oriented trucks and SUVs, shows a median closer to front-wheel drive, likely because many of those vehicles are driven predominantly in two-wheel-drive mode on paved roads.
+
+```{r plot-class}
+sig_classes <- c("Performance/Small", "Pickup Truck", "Van/Minivan")
+
+cars_fe_simplified |>
+ filter(!is.na(carline_class_desc)) |>
+ mutate(significant = ifelse(carline_class_desc %in% sig_classes, "Significant (p < 0.05)", "Not Significant")) |>
+ ggplot(aes(x = reorder(carline_class_desc, annual_fuel_cost, median),
+            y = annual_fuel_cost,
+            fill = significant)) +
+ geom_boxplot(alpha = 0.8) +
+ scale_fill_manual(values = c("Significant (p < 0.05)" = "#1a6fc4", "Not Significant" = "gray70")) +
+ scale_x_discrete(labels = function(x) str_wrap(x, width = 12)) +
+ labs(
+   title = "Annual Fuel Cost by Vehicle Class",
+   subtitle = "Blue = statistically significant levels vs. reference (Other)",
+   x = "Vehicle Class",
+   y = "Annual Fuel Cost (USD)",
+   fill = NULL
+ ) +
+ theme_minimal() +
+ theme(legend.position = "bottom")
+```
+
+The vehicle-class boxplots confirm that **Performance/Small** cars (exotics, sports cars) have the highest median fuel costs, often exceeding \$4,000, while **Vans/Minivans** and **Pickup Trucks** cluster in the mid-range. **Passenger Cars** and **SUV/Crossovers** show moderate medians with substantial overlap. The "Other" category, which includes specialty vehicles and cab-chassis configurations, displays the widest spread, underscoring the heterogeneity of that residual group.
+
+### Random Forest Variable Importance
+
+To validate the regression findings from a nonparametric perspective and to guard against the possibility that the linear model's rankings are an artifact of its functional-form assumptions, I fit a **Random Forest** with 500 trees and extracted permutation-based variable-importance scores.
+
+```{r rf-importance}
+library(randomForest)
+
+set.seed(2026)
+rf_model <- randomForest(
+  annual_fuel_cost ~ comb_fe + num_of_cylinders + drive_desc + carline_class_desc,
+  data = cars_fe_simplified,
+  importance = TRUE,
+  ntree = 500
+)
+
+rf_imp <- as.data.frame(randomForest::importance(rf_model))
+
+rf_imp |> 
+ rownames_to_column("Predictor") |> 
+ gt() |> 
+ tab_header(
+   title = md("Random Forest Variable Importance"),
+   subtitle = md("Increase in MSE and Node Purity when each variable is permuted")
+ ) |> 
+ cols_label(
+   Predictor = "Variable",
+   `%IncMSE` = "% Increase in MSE",
+   IncNodePurity = "Increase in Node Purity"
+ ) |> 
+ fmt_number(columns = c(`%IncMSE`, IncNodePurity), decimals = 2) |> 
+ tab_style(
+   style = list(cell_fill(color = "blue"), cell_text(weight = "bold")),
+   locations = cells_body(columns = `%IncMSE`, rows = `%IncMSE` == max(`%IncMSE`))
+ ) |> 
+ tab_style(
+   style = list(cell_fill(color = "blue"), cell_text(weight = "bold")),
+   locations = cells_body(columns = IncNodePurity, rows = IncNodePurity == max(IncNodePurity))
+ ) |> 
+ tab_footnote(footnote = "Blue cells indicate the most important variable for that metric.")
+```
+
+The Random Forest importance rankings align closely with the regression results. **Combined fuel efficiency** dominates on both metrics, producing the largest percentage increase in MSE (≈ 44.18 %) when permuted and the largest increase in node purity (≈ 243.6 million). This confirms that combined MPG is the single most informative predictor of annual fuel cost, regardless of whether the relationship is modeled linearly or through recursive partitioning. **Drivetrain type** ranks second in %IncMSE (≈ 30.32 %), slightly edging out **number of cylinders** (≈ 28.87 %), though cylinders contribute more to node purity. **Vehicle class** ranks fourth, consistent with the regression finding that class effects are real but secondary to efficiency and engine architecture. The concordance between the linear and tree-based importance rankings strengthens confidence that the identified predictors are genuinely informative rather than artifacts of a particular modeling choice.
+
+### Multi-Model Benchmark
+
+To assess whether nonlinear methods can improve upon the linear baseline, I conducted a comprehensive benchmark of seven models using cross-validation. The training/test split was 70/30, stratified on annual fuel cost, with 10-fold cross-validation on the training set for hyperparameter tuning. All models were evaluated on the held-out test set using RMSE, MAE, R², and MAPE.
+
+```{r model-benchmark, include=FALSE}
+# Read and clean data
+cars_fe <- read_csv("2025 Fuel Economy Dataset(FEguide).csv", show_col_types = FALSE) %>%
+  clean_names() %>%
+  mutate(across(where(is.character), str_squish)) %>%
+  mutate(across(where(is.character), ~ na_if(.x, ""))) %>%
+  mutate(across(where(is.character),
+                ~ case_when(.x %in% c("", " ", "NA", "NULL", "N/A", "?", "-") ~ NA_character_,
+                            TRUE ~ .x))) %>%
+  mutate(across(where(is.character), as.factor))
+
+# Simplify vehicle class
+cars_fe_simplified <- cars_fe %>%
+  mutate(carline_class_desc = case_when(
+    grepl("SUV", carline_class_desc) ~ "SUV/Crossover",
+    grepl("Pick-up", carline_class_desc) ~ "Pickup Truck",
+    grepl("Minivan|van", carline_class_desc, ignore.case = TRUE) ~ "Van/Minivan",
+    carline_class_desc %in% c("Subcompact Cars", "Compact Cars",
+                              "Midsize Cars", "Large Cars") ~ "Passenger Car",
+    carline_class_desc %in% c("Two Seaters", "Minicompact Cars") ~ "Performance/Small",
+    TRUE ~ "Other"
+  ))
+
+# Modeling dataset
+model_data <- cars_fe_simplified %>%
+  select(annual_fuel_cost, comb_fe, num_of_cylinders, drive_desc, carline_class_desc)
+
+set.seed(2026)
+data_split <- initial_split(model_data, prop = 0.70, strata = annual_fuel_cost)
+df_train <- training(data_split)
+df_test  <- testing(data_split)
+
+# 10-Fold Cross Validation for Tuning
+set.seed(2026)
+df_folds <- vfold_cv(df_train, v = 10, strata = annual_fuel_cost)
+
+# Shared Recipe for tidymodels engines (requires one-hot encoding)
+shared_rec <- recipe(annual_fuel_cost ~ ., data = df_train) %>%
+  step_zv(all_predictors()) %>%
+  step_impute_median(all_numeric_predictors()) %>%
+  step_impute_mode(all_nominal_predictors()) %>%
+  step_dummy(all_nominal_predictors(), one_hot = TRUE)
+
+# Variant Recipe for Bayesian/Quantile (requires k-1 reference encoding)
+linear_rec <- recipe(annual_fuel_cost ~ ., data = df_train) %>%
+  step_zv(all_predictors()) %>%
+  step_impute_median(all_numeric_predictors()) %>%
+  step_impute_mode(all_nominal_predictors()) %>%
+  step_dummy(all_nominal_predictors(), one_hot = FALSE)
+
+baked_train <- bake(prep(linear_rec, df_train), new_data = df_train)
+baked_test  <- bake(prep(linear_rec, df_train), new_data = df_test)
+
+# Metric Set
+reg_metrics <- metric_set(rmse, mae, rsq, mape)
+```
+
+```{r dt-tune, include=FALSE}
+dt_spec <- decision_tree(
+  mode = "regression",
+  tree_depth = tune(),
+  cost_complexity = tune(),
+  min_n = tune()
+) %>% set_engine("rpart")
+
+dt_wf <- workflow() %>% add_recipe(shared_rec) %>% add_model(dt_spec)
+
+set.seed(2026)
+dt_grid <- grid_latin_hypercube(
+  cost_complexity(range = c(-4, -1)),
+  tree_depth(range = c(2L, 20L)),
+  min_n(range = c(2L, 50L)),
+  size = 30
+)
+
+dt_tune <- tune_grid(dt_wf, resamples = df_folds, grid = dt_grid, metrics = reg_metrics)
+dt_best <- select_best(dt_tune, metric = "rmse")
+final_dt_fit <- fit(finalize_workflow(dt_wf, dt_best), data = df_train)
+```
+
+```{r rf-tune, include=FALSE}
+n_preds <- ncol(bake(prep(shared_rec, df_train), new_data = NULL)) - 1
+
+rf_spec <- rand_forest(
+  mode = "regression",
+  trees = tune(),
+  mtry = tune(),
+  min_n = tune()
+) %>% set_engine("ranger", importance = "permutation", seed = 2026)
+
+rf_wf <- workflow() %>% add_recipe(shared_rec) %>% add_model(rf_spec)
+
+set.seed(2026)
+rf_grid <- grid_latin_hypercube(
+  trees(range = c(100L, 800L)),
+  mtry(range = c(3L, min(n_preds, 20L))),
+  min_n(range = c(2L, 30L)),
+  size = 25
+)
+
+rf_tune <- tune_grid(rf_wf, resamples = df_folds, grid = rf_grid, metrics = reg_metrics)
+rf_best <- select_best(rf_tune, metric = "rmse")
+final_rf_fit <- fit(finalize_workflow(rf_wf, rf_best), data = df_train)
+```
+
+```{r xgb-tune, include=FALSE}
+xgb_spec <- boost_tree(
+  mode = "regression",
+  trees = tune(),
+  tree_depth = tune(),
+  learn_rate = tune(),
+  min_n = tune(),
+  loss_reduction = tune(),
+  sample_size = tune()
+) %>% set_engine("xgboost", nthread = 1)
+
+xgb_wf <- workflow() %>% add_recipe(shared_rec) %>% add_model(xgb_spec)
+
+set.seed(2026)
+xgb_grid <- grid_latin_hypercube(
+  trees(range = c(50L, 500L)),
+  tree_depth(range = c(3L, 8L)),
+  learn_rate(range = c(-3, -1)),
+  min_n(range = c(2L, 20L)),
+  loss_reduction(range = c(-5, 1.5)),
+  sample_size = sample_prop(range = c(0.5, 1.0)),
+  size = 30
+)
+
+xgb_tune <- tune_grid(xgb_wf, resamples = df_folds, grid = xgb_grid, metrics = reg_metrics)
+xgb_best <- select_best(xgb_tune, metric = "rmse")
+final_xgb_fit <- fit(finalize_workflow(xgb_wf, xgb_best), data = df_train)
+```
+
+```{r linear-models, include=FALSE}
+ols_spec <- linear_reg(mode = "regression") %>% set_engine("lm")
+ols_wf <- workflow() %>% add_recipe(shared_rec) %>% add_model(ols_spec)
+final_ols_fit <- fit(ols_wf, data = df_train)
+
+enet_spec <- linear_reg(
+  mode = "regression",
+  penalty = tune(),
+  mixture = tune()
+) %>% set_engine("glmnet")
+
+enet_wf <- workflow() %>% add_recipe(shared_rec) %>% add_model(enet_spec)
+
+set.seed(2026)
+enet_grid <- grid_latin_hypercube(
+  penalty(range = c(-4, 1)),
+  mixture(range = c(0, 1)),
+  size = 30
+)
+
+enet_tune <- tune_grid(enet_wf, resamples = df_folds, grid = enet_grid, metrics = reg_metrics)
+enet_best <- select_best(enet_tune, metric = "rmse")
+final_enet_fit <- fit(finalize_workflow(enet_wf, enet_best), data = df_train)
+```
+
+```{r bayes-quantile, include=FALSE}
+set.seed(2026)
+bayes_fit <- stan_glm(
+  annual_fuel_cost ~ .,
+  data = baked_train,
+  family = gaussian(),
+  prior = normal(0, 10),
+  prior_intercept = normal(0, 50),
+  chains = 4,
+  iter = 2000,
+  seed = 2026,
+  refresh = 0
+)
+
+bayes_preds <- posterior_predict(bayes_fit, newdata = baked_test)
+bayes_point <- colMeans(bayes_preds)
+
+bayes_test_preds <- tibble(
+  .pred = bayes_point,
+  annual_fuel_cost = baked_test$annual_fuel_cost
+)
+
+qr_fit <- rq(annual_fuel_cost ~ ., data = baked_train, tau = 0.5)
+qr_median_preds <- predict(qr_fit, newdata = baked_test)
+
+qr_test_preds <- tibble(
+  .pred = as.numeric(qr_median_preds),
+  annual_fuel_cost = baked_test$annual_fuel_cost
+)
+```
+
+```{r comparison-table}
+# Helper function for tidymodels predictions
+get_metrics_tidy <- function(fit_wf, test_data, model_name) {
+  preds <- predict(fit_wf, test_data) %>%
+    bind_cols(test_data %>% select(annual_fuel_cost))
+  tibble(
+    Model = model_name,
+    RMSE = preds %>% rmse(truth = annual_fuel_cost, estimate = .pred) %>% pull(.estimate),
+    MAE  = preds %>% mae(truth = annual_fuel_cost, estimate = .pred) %>% pull(.estimate),
+    R2   = preds %>% rsq(truth = annual_fuel_cost, estimate = .pred) %>% pull(.estimate),
+    MAPE = preds %>% mape(truth = annual_fuel_cost, estimate = .pred) %>% pull(.estimate)
+  )
+}
+
+# Helper function for manual predictions
+get_metrics_manual <- function(pred_df, model_name) {
+  tibble(
+    Model = model_name,
+    RMSE = pred_df %>% rmse(truth = annual_fuel_cost, estimate = .pred) %>% pull(.estimate),
+    MAE  = pred_df %>% mae(truth = annual_fuel_cost, estimate = .pred) %>% pull(.estimate),
+    R2   = pred_df %>% rsq(truth = annual_fuel_cost, estimate = .pred) %>% pull(.estimate),
+    MAPE = pred_df %>% mape(truth = annual_fuel_cost, estimate = .pred) %>% pull(.estimate)
+  )
+}
+
+# Compile all metrics
+comparison_df <- bind_rows(
+  get_metrics_tidy(final_dt_fit, df_test, "Decision Tree"),
+  get_metrics_tidy(final_rf_fit, df_test, "Random Forest"),
+  get_metrics_tidy(final_xgb_fit, df_test, "XGBoost"),
+  get_metrics_tidy(final_ols_fit, df_test, "OLS"),
+  get_metrics_tidy(final_enet_fit, df_test, "Elastic Net"),
+  get_metrics_manual(bayes_test_preds, "Bayesian Regression"),
+  get_metrics_manual(qr_test_preds, "Quantile Regression (Median)")
+) %>% arrange(RMSE)
+
+# Format table
+comparison_rounded <- comparison_df %>%
+  mutate(across(where(is.numeric), ~ round(.x, 4)))
+
+best_rmse  <- min(comparison_rounded$RMSE, na.rm = TRUE)
+best_mae   <- min(comparison_rounded$MAE, na.rm = TRUE)
+best_r2    <- max(comparison_rounded$R2, na.rm = TRUE)
+best_mape  <- min(comparison_rounded$MAPE, na.rm = TRUE)
+
+comparison_rounded %>%
+  gt() %>%
+  tab_header(
+    title = md("**Final Model Scorecard**"),
+    subtitle = md("*Ranked by RMSE (lowest to highest)*")
+  ) %>%
+  cols_label(
+    RMSE = "RMSE ↓",
+    MAE  = "MAE ↓",
+    R2   = "R-squared ↑",
+    MAPE = "MAPE (%) ↓"
+  ) %>%
+  data_color(
+    columns = RMSE,
+    method = "numeric",
+    palette = "RdYlGn",
+    reverse = TRUE
+  ) %>%
+  data_color(
+    columns = R2,
+    method = "numeric",
+    palette = "RdYlGn"
+  ) %>%
+  tab_options(
+    table.font.size = 13,
+    heading.title.font.size = 16,
+    column_labels.font.weight = "bold"
+  )
+```
+
+The scorecard reveals a clear hierarchy:
+
+**Tree-based ensemble methods lead decisively.** XGBoost achieves the best overall performance with an RMSE of **\$183.48**, MAE of **\$133.49**, R² of **0.9425**, and MAPE of **5.16 %**. Random Forest follows almost immediately behind (RMSE = \$184.86, R² = 0.9417, MAPE = 4.76 %), and the single Decision Tree is competitive (RMSE = \$193.07, R² = 0.9366). These three models all exceed an R² of 0.93, indicating that they capture over 93 % of the test-set variance in annual fuel cost. The fact that even the untuned single Decision Tree performs well suggests that the underlying relationship has strong tree-friendly structure—likely interaction effects between fuel efficiency, cylinder count, and drivetrain that linear models handle only approximately.
+
+**Linear models plateau around R² ≈ 0.88.** Both OLS and Elastic Net produce nearly identical results (RMSE ≈ \$266, R² ≈ 0.88), confirming that regularization provides little benefit when the predictor set is small and the primary limitation is functional form rather than overfitting. The roughly 6-percentage-point gap between the linear and ensemble R² values is practically meaningful: it translates to hundreds of dollars in RMSE reduction per vehicle.
+
+**Quantile Regression (median)** performs comparably to OLS (R² ≈ 0.873), which is expected since median regression and least-squares regression converge when the error distribution is roughly symmetric. Its MAE of \$203.63 is slightly better than OLS's \$209.27, reflecting the median's robustness to outliers, but the overall fit does not improve.
+
+**Bayesian Regression underperforms substantially** (RMSE = \$1,964.71, R² = 0.787, MAPE = 74.1 %). This result is not a reflection of Bayesian methodology in general but rather of the specific prior specification used here. The Normal(0, 10) prior on coefficients and Normal(0, 50) prior on the intercept are quite tight relative to the scale of the response variable, which ranges up to \$7,100. The priors effectively shrink the posterior toward values that are too small, producing systematically biased predictions. With more diffuse or weakly informative priors—or with predictor standardization before fitting—Bayesian regression would likely perform in line with OLS. As implemented, however, it serves as a cautionary illustration of how prior choice can dominate the posterior when the data scale is not matched.
+
+The overarching conclusion from the benchmark is that **nonlinear interaction effects matter**. The consistent superiority of tree-based methods over linear alternatives, across all four metrics, indicates that the relationship between vehicle characteristics and fuel cost is not purely additive. Interactions such as the combined effect of high cylinder count and all-wheel drive, or the differential impact of turbocharging in a small SUV versus a full-size truck, are naturally captured by recursive partitioning but require explicit specification in a linear model.
+
+## Conclusion
+
+This analysis set out to answer two questions: whether vehicle characteristics can predict annual fuel cost, and whether transmission type is associated with combined fuel efficiency. The evidence supports an affirmative answer to both.
+
+**Regarding prediction**, combined fuel efficiency emerges as the dominant determinant of annual fuel cost, with each additional MPG associated with roughly \$73 in annual savings. Number of cylinders, drivetrain type, and vehicle class provide statistically significant incremental information, and together these four predictor groups explain approximately 88 % of cost variance in a linear framework and over 94 % in tree-based ensemble models. The consistency of the variable-importance rankings across the regression and Random Forest analyses lends robustness to these findings. For a consumer deciding between two otherwise similar vehicles, the single most impactful specification to compare is the combined MPG rating.
+
+**Regarding transmission**, the ANOVA results (F ≈ 111.48, p < 0.0001) confirm that transmission type is significantly associated with combined fuel efficiency. CVTs and automated manuals tend to deliver the highest efficiency, while conventional automatics and manuals show more variable and generally lower performance. This finding aligns with the engineering rationale: CVTs eliminate discrete gear steps, allowing the engine to operate continuously at its most efficient point, whereas torque-converter automatics introduce parasitic losses.
+
+**Practical implications** flow naturally from these results. Consumers can reduce long-term fuel expenditure most effectively by prioritizing fuel efficiency and modest engine size, and by considering whether all-wheel drive or four-wheel drive is truly necessary for their driving conditions. Manufacturers seeking to lower the ownership cost of their vehicles—and thereby improve competitiveness in a cost-sensitive market—should focus engineering investment on improving powertrain efficiency rather than on marginal weight reductions or cosmetic changes. Policymakers evaluating fuel-economy standards can take comfort in the fact the data confirm measurable efficiency gains from transmission technology, supporting regulations that incentivize advanced drivetrain designs.
+
+**Methodological takeaways** are also instructive. The multiple linear regression provided strong interpretability and a clear narrative about which variables matter and by how much, but the tree-based models demonstrated that nonlinear structure in the data yields meaningful predictive gains. Future work could explore **interaction terms** in the regression (e.g., `comb_fe × num_of_cylinders` or `comb_fe × drive_desc`) to close some of the gap between linear and nonlinear performance while retaining interpretability. **Stacking or blending** approaches that combine a linear model's calibrated coefficients with an ensemble's pattern-recognition strength could offer the best of both worlds.
+
+**Limitations** should be acknowledged. The dataset lacks **vehicle weight**, which is a well-known determinant of fuel consumption and is only partially captured by engine displacement and cylinder count. **Aerodynamic drag coefficients**, tire rolling resistance, and transmission gear ratios—variables that directly influence efficiency—are also absent. The analysis covers only the **2025 model year**, so it cannot speak to temporal trends, the growing penetration of electrified vehicles, or the trajectory of fuel prices. Finally, the EPA test cycle, while standardized, may not perfectly represent real-world driving conditions, particularly for stop-and-go urban traffic or extreme-weather operation.
+
+Despite these limitations, the analysis demonstrates that a small set of readily available vehicle specifications can explain and predict the vast majority of variation in annual fuel cost. In a market where fuel expenses compound over years of ownership, that predictive power—whether delivered through a transparent regression equation or a high-accuracy gradient-boosted tree—has genuine value for anyone making a vehicle purchase decision.
