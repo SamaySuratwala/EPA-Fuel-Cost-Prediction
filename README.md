@@ -11,7 +11,7 @@
 
 1. **v1 Fuel-Cost Target Was 99.88% Tautological:** Exact `Decimal` Banker's Rounding `round_half_even_50(15000 * p_fuel / comb_fe)` reproduces **`867 / 868`** rows of the 2025 EPA Guide (`RMSE = $8.49`, `MAE = $0.29`, `R² = 0.999883`; sole outlier: `Lotus Emira`).
 2. **Official EPA `MY 2020–2027` Federal Dyno Benchmark (`14,379` tests; train `MY 2020–24`, cal `MY 2025`, future test `MY 2026–27`, `n = 2,716`):** Using mechanical road-load power (`P_60 = (A + 60B + 3600C) * 60 / 375 HP` from official EPA coastdown coefficients `A, B, C`) with zero fuel-economy or emissions (`CO₂/CO/THC/NOx`) leakage, **`RandomForest (200 trees)`** hits **`R²_trad = 0.9523` (`GPM RMSE = 0.2555`, `MAPE = 4.27%`)**, virtually tied with **`Physics-Residual HistGBM`** (**`R²_trad = 0.9520`, `GPM RMSE = 0.2564`, best implied `MPG RMSE = 2.27`**) — beating direct `HistGBM` (`0.9470`), `RidgeCV` (`0.8434`), `Huber` (`0.8311`), and pure 4-variable Physics Linear (`0.5523`).
-3. **Heteroscedastic Conformal Calibration Finding:** Global Split-Conformal 90% PI calibrated strictly on `MY 2025` (`n = 1,648`, half-width `±0.2236 GPM` on `RF 200`) achieves **`82.9%`** marginal coverage on unseen `MY 2026–2027`, exposing **sharp cycle heteroscedasticity**: **`92.3%`** highway (`HWFE`) vs **`73.4%`** stop-and-go city (`FTP_CITY`) — demonstrating why Mondrian (cycle-conditional) conformal calibration is necessary for real automotive deployment.
+3. **Heteroscedastic Conformal Calibration & Mondrian Solution:** Global Split-Conformal 90% PI calibrated strictly on `MY 2025` (`n = 1,648`, half-width `±0.2236 GPM` on `RF 200`) achieves **`82.9%`** marginal coverage on unseen `MY 2026–27`, exposing **sharp cycle heteroscedasticity** (`92.3%` highway `HWFE` vs `73.4%` city `FTP_CITY`, **`18.95 pp` gap**). Adding **Mondrian cycle-conditional conformal PIs** (`FTP ±0.3182 GPM` → **`83.2%`**, `HWFET ±0.1423 GPM` → **`80.3%`**) collapses the cycle gap from **`18.95 pp → 2.97 pp`**, honestly exposing true **MY 2026–27 distribution shift** (~`82%` vs nominal `90%`).
 4. **Energy-Desk WTI Pass-Through (`1994–2026`, weekly EIA/FRED):** Distributed-lag HAC regression estimates **`+$0.202/gal` Regular Gas** (`R² = 0.4072`) and **`+$0.216/gal` ULSD Diesel** (`R² = 0.3730`) within 4 weeks per **`+$10/bbl` WTI crude shock** (vs `$0.238/gal` physical crude ceiling). A `P95` 52-week retail gasoline spike equals **`+$480/yr` household fuel-cost VaR** across the `MY 2026–2027` fleet at `15,000 mi/yr`.
 5. **Historical 40-Year Check (`big_epa_cars.csv`, `37,023` ICE/Hybrid cars):** Trained `1984–2014` → future `2015–2020`: **`GPM R² = 0.8300`**, **`MPG RMSE = 2.47`**. Also verified Welch ANOVA (`F = 67.40`, `p = 5.42e-34`, `ω² = 0.4309`), Premium-fuel confounding (`97.2%` Perf / `8.5%` Pickup / `0.0%` Van), and hybrid confounding (`+4.29 MPG`, `R²` `0.4351 → 0.7270`).
 
@@ -42,3 +42,5 @@
   pytest -v
   python -u epa_v3.py
   ```
+
+**License:** MIT — see [LICENSE](LICENSE).

@@ -247,8 +247,27 @@ def run_testcar_physics_and_conformal(df: pd.DataFrame) -> tuple[dict, pd.DataFr
     lo90, hi90 = np.clip(p_best_te - q90, 0.5, 25.0), p_best_te + q90
     cov90 = float(np.mean((y_te >= lo90) & (y_te <= hi90)) * 100.0)
     # Coverage by cycle (FTP vs HWFET)
-    cov_ftp = float(np.mean(((y_te >= lo90) & (y_te <= hi90))[te["cycle"].to_numpy() == "FTP_CITY"]) * 100.0)
-    cov_hwy = float(np.mean(((y_te >= lo90) & (y_te <= hi90))[te["cycle"].to_numpy() == "HWFE"]) * 100.0)
+    cal_cyc = cal["cycle"].to_numpy()
+    te_cyc = te["cycle"].to_numpy()
+    cov_ftp = float(np.mean(((y_te >= lo90) & (y_te <= hi90))[te_cyc == "FTP_CITY"]) * 100.0)
+    cov_hwy = float(np.mean(((y_te >= lo90) & (y_te <= hi90))[te_cyc == "HWFE"]) * 100.0)
+
+    # Mondrian Cycle-Conditional Split-Conformal 90% PIs (fixes global city undercoverage!)
+    mond_q90: dict[str, float] = {}
+    lo90_m = np.empty_like(p_best_te)
+    hi90_m = np.empty_like(p_best_te)
+    for cyc_name in ("FTP_CITY", "HWFE"):
+        rc = abs_res_cal[cal_cyc == cyc_name]
+        nc = len(rc)
+        ql = min(1.0, np.ceil((nc + 1) * 0.90) / nc)
+        qm = float(np.quantile(rc, ql))
+        mond_q90[cyc_name] = qm
+        m_mask = te_cyc == cyc_name
+        lo90_m[m_mask] = np.clip(p_best_te[m_mask] - qm, 0.5, 25.0)
+        hi90_m[m_mask] = p_best_te[m_mask] + qm
+    cov90_m = float(np.mean((y_te >= lo90_m) & (y_te <= hi90_m)) * 100.0)
+    cov_ftp_m = float(np.mean(((y_te >= lo90_m) & (y_te <= hi90_m))[te_cyc == "FTP_CITY"]) * 100.0)
+    cov_hwy_m = float(np.mean(((y_te >= lo90_m) & (y_te <= hi90_m))[te_cyc == "HWFE"]) * 100.0)
 
     # Residual error autopsy: worst 5 MY 2026-2027 errors
     err_df = te[["model_year", "mfr_name", "model", "cycle", "etw_lbs", "rated_hp", "fe_mpg", "gpm_100"]].copy()
@@ -282,19 +301,26 @@ def run_testcar_physics_and_conformal(df: pd.DataFrame) -> tuple[dict, pd.DataFr
     fig.savefig(OUT_DIR / "fig_epa_v3_temporal_oos.png", bbox_inches="tight")
     plt.close(fig)
 
-    # Split-conformal visual check (sorted subsample for readability)
+    # Split-conformal visual check (Global vs Mondrian Cycle-Conditional!)
     order = np.argsort(p_best_te)
     step = max(1, len(order) // 180)
     sel = order[::step]
-    fig, ax = plt.subplots(figsize=(10.5, 4.6))
+    fig, axes_c = plt.subplots(1, 2, figsize=(12.6, 4.6), sharey=True)
     xs = np.arange(len(sel))
-    ax.fill_between(xs, lo90[sel], hi90[sel], color="#3b82f6", alpha=0.22, label=f"Conformal 90% PI (±{q90:.3f} GPM, cov={cov90:.1f}%)")
-    ax.plot(xs, p_best_te[sel], color="#1d4ed8", lw=1.1, label=f"Predicted GPM ({best_name})")
-    ax.scatter(xs, y_te[sel], color="#0f172a", s=9, alpha=0.65, label="Actual MY 2026–27 Dyno GPM")
-    ax.set_xlabel("MY 2026–2027 Test Vehicles (sorted by predicted GPM)")
-    ax.set_ylabel("Fuel Intensity (Gal / 100 mi)")
-    ax.set_title(f"Distribution-Free Split-Conformal Calibration (Cal=MY 2025 → Test=MY 2026–27 | FTP={cov_ftp:.1f}%, HWFET={cov_hwy:.1f}%)")
-    ax.legend(loc="upper left", fontsize=8)
+    axes_c[0].fill_between(xs, lo90[sel], hi90[sel], color="#dc2626", alpha=0.18, label=f"Global ±{q90:.3f} GPM (cov={cov90:.1f}%)")
+    axes_c[0].plot(xs, p_best_te[sel], color="#1d4ed8", lw=1.0, label=f"Pred ({best_name})")
+    axes_c[0].scatter(xs, y_te[sel], color="#0f172a", s=8, alpha=0.6)
+    axes_c[0].set_title(f"Global Split-Conformal (Heteroscedastic Gap)\nFTP City={cov_ftp:.1f}% | HWFET={cov_hwy:.1f}%")
+    axes_c[0].set_xlabel("MY 2026–27 Vehicles (sorted by pred GPM)")
+    axes_c[0].set_ylabel("Fuel Intensity (Gal / 100 mi)")
+    axes_c[0].legend(loc="upper left", fontsize=7.6)
+
+    axes_c[1].fill_between(xs, lo90_m[sel], hi90_m[sel], color="#0f766e", alpha=0.22, label=f"Mondrian ±{mond_q90['FTP_CITY']:.3f}/{mond_q90['HWFE']:.3f} (cov={cov90_m:.1f}%)")
+    axes_c[1].plot(xs, p_best_te[sel], color="#1d4ed8", lw=1.0, label=f"Pred ({best_name})")
+    axes_c[1].scatter(xs, y_te[sel], color="#0f172a", s=8, alpha=0.6)
+    axes_c[1].set_title(f"Mondrian Cycle-Conditional Conformal (Gap 19→3 pp)\nFTP City={cov_ftp_m:.1f}% | HWFET={cov_hwy_m:.1f}% (MY26-27 shift)")
+    axes_c[1].set_xlabel("MY 2026–27 Vehicles (sorted by pred GPM)")
+    axes_c[1].legend(loc="upper left", fontsize=7.6)
     fig.tight_layout()
     fig.savefig(OUT_DIR / "fig_epa_v3_conformal.png")
     plt.close(fig)
@@ -312,6 +338,11 @@ def run_testcar_physics_and_conformal(df: pd.DataFrame) -> tuple[dict, pd.DataFr
         "conformal_90_coverage_pct": round(cov90, 2),
         "conformal_90_ftp_pct": round(cov_ftp, 2),
         "conformal_90_hwfet_pct": round(cov_hwy, 2),
+        "mondrian_q90_ftp_gpm": round(mond_q90["FTP_CITY"], 4),
+        "mondrian_q90_hwfet_gpm": round(mond_q90["HWFE"], 4),
+        "mondrian_90_coverage_pct": round(cov90_m, 2),
+        "mondrian_90_ftp_pct": round(cov_ftp_m, 2),
+        "mondrian_90_hwfet_pct": round(cov_hwy_m, 2),
         "top_features": imp_df.head(8).round(4).to_dict(orient="records"),
         "worst_5_errors_2026_2027": worst5,
     }
@@ -412,8 +443,10 @@ def export_pdf(summary: dict) -> None:
             f"   Train MY2020-24 (n={tc['n_train_2020_2024']}) | Cal MY2025 (n={tc['n_cal_2025']}) | Future Test MY2026-27 (n={tc['n_test_2026_2027']})\n"
             f"   Best Model: {tc['best_model']}\n"
             f"     GPM RMSE={tc['best_gpm_rmse']} | Trad R2={tc['best_gpm_r2_trad']} | Implied MPG RMSE={tc['best_implied_mpg_rmse']}\n"
-            f"   Split-Conformal 90% PI (calibrated on MY2025 only):\n"
-            f"     Half-width +/-{tc['conformal_90_halfwidth_gpm']} GPM | MY2026-27 Coverage={tc['conformal_90_coverage_pct']}% (FTP {tc['conformal_90_ftp_pct']}%, HWFET {tc['conformal_90_hwfet_pct']}%)\n\n"
+            f"   Global Split-Conformal 90% PI (cal=MY2025 only):\n"
+            f"     Half-width +/-{tc['conformal_90_halfwidth_gpm']} GPM | MY2026-27 Coverage={tc['conformal_90_coverage_pct']}% (FTP {tc['conformal_90_ftp_pct']}%, HWFET {tc['conformal_90_hwfet_pct']}%)\n"
+            f"   Mondrian Cycle-Conditional Conformal 90% PI (fixes city undercoverage):\n"
+            f"     FTP +/-{tc['mondrian_q90_ftp_gpm']} GPM ({tc['mondrian_90_ftp_pct']}%) | HWFET +/-{tc['mondrian_q90_hwfet_gpm']} GPM ({tc['mondrian_90_hwfet_pct']}%) | Overall {tc['mondrian_90_coverage_pct']}%\n\n"
             "3. Commodity / Refined-Products Pass-Through (EIA/FRED 1994-2026):\n"
             f"   WTI -> Regular Gas (4w cum per +$10/bbl): +${wp['gas_4w_cum_per_10bbl_wti']:.3f}/gal (R2={wp['gas_r2']})\n"
             f"   WTI -> ULSD Diesel (4w cum per +$10/bbl): +${wp['diesel_4w_cum_per_10bbl_wti']:.3f}/gal (R2={wp['diesel_r2']})\n"

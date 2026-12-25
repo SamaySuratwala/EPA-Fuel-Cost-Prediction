@@ -99,6 +99,11 @@
     "conformal_90_coverage_pct": 82.92,
     "conformal_90_ftp_pct": 73.37,
     "conformal_90_hwfet_pct": 92.32,
+    "mondrian_q90_ftp_gpm": 0.3182,
+    "mondrian_q90_hwfet_gpm": 0.1423,
+    "mondrian_90_coverage_pct": 81.74,
+    "mondrian_90_ftp_pct": 83.23,
+    "mondrian_90_hwfet_pct": 80.26,
     "top_features": [
       {
         "feature": "cycle",
