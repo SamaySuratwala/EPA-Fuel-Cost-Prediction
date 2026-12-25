@@ -1,7 +1,6 @@
 Model,GPM_RMSE,GPM_MAE,GPM_R2_trad,MAPE_pct,Implied_MPG_RMSE
 RandomForest (200 trees),0.2555,0.1406,0.9523,4.27,2.4
 Physics-Residual HistGBM,0.2564,0.1449,0.952,4.36,2.27
-RandomForest (180 trees),0.258,0.1443,0.9513,4.39,2.43
 HistGBM (direct),0.2694,0.1516,0.947,4.6,2.51
 RidgeCV (scaled),0.4628,0.3268,0.8434,11.85,8.28
 Huber (robust linear),0.4807,0.3099,0.8311,11.02,6.97

@@ -185,8 +185,6 @@ def run_testcar_physics_and_conformal(df: pd.DataFrame) -> tuple[dict, pd.DataFr
         "HistGBM (direct)": Pipeline([("p", prep_tree), ("m", HistGradientBoostingRegressor(max_iter=350, max_depth=7, learning_rate=0.05, l2_regularization=1.0, random_state=2026))]),
     }
 
-    # Note: keep RandomForest lean (max_samples=0.7) for fast runtime on ~15k rows
-    models["RandomForest (180 trees)"] = Pipeline([("p", prep_tree), ("m", RandomForestRegressor(n_estimators=180, max_depth=16, min_samples_leaf=2, max_samples=0.75, random_state=2026, n_jobs=1))])
     rows = [
         {
             "Model": "Physics Road-Load Linear (4 vars)",
