@@ -1,0 +1,212 @@
+{
+  "project": "EPA Fuel Economy & Energy Physics Engine v3",
+  "author_v3": "Samay Suratwala",
+  "origin_note": "Independently rebuilt from scratch from a Spring 2026 UNC STOR 320.002 Group 16 prompt (original course PDF listed Alexa Kislowski, Cooper Lair, Annabelle Lawson, Akshita Padala, Samay Suratwala; Antigravity assisted v2/v3 rebuild).",
+  "v1_tautology_audit": {
+    "n_rows": 868,
+    "exact_formula_matches": 867,
+    "exact_match_pct": 99.88,
+    "formula_rmse_usd": 8.49,
+    "formula_mae_usd": 0.29,
+    "formula_r2_trad": 0.999883,
+    "univariate_inv_mpg_r2": 0.8991,
+    "fuel_prices_csv_verified": {
+      "Gasoline (Regular Unleaded Recommended)": 3.5,
+      "Gasoline (Mid Grade Unleaded Recommended)": 4.0,
+      "Diesel, ultra low sulfur (15 ppm, maximum)": 4.1,
+      "Gasoline (Premium Unleaded Recommended)": 4.25,
+      "Gasoline (Premium Unleaded Required)": 4.25
+    },
+    "outliers": [
+      {
+        "mfr_name": "Lotus",
+        "carline": "Emira",
+        "comb_fe": 19,
+        "fuel_usage_desc": "Gasoline (Regular Unleaded Recommended)",
+        "annual_fuel_cost": 2500,
+        "pred_formula": 2750.0,
+        "err": -250.0
+      }
+    ],
+    "premium_share_pct_by_class": {
+      "Other": 50.0,
+      "Passenger Car": 67.2,
+      "Performance/Small": 97.2,
+      "Pickup Truck": 8.5,
+      "SUV/Crossover": 42.4,
+      "Van/Minivan": 0.0
+    },
+    "premium_share_pct_by_drive": {
+      "2-Wheel Drive, Front": 19.1,
+      "2-Wheel Drive, Rear": 65.7,
+      "4-Wheel Drive": 37.1,
+      "All Wheel Drive": 67.7,
+      "Part-time 4-Wheel Drive": 2.0
+    },
+    "duplicate_full_rows": 3,
+    "n_placeholder_xx_mpg_rows": 3
+  },
+  "transmission_inference_2025": {
+    "n_obs": 865,
+    "n_groups": 7,
+    "levene_brown_forsythe_stat": 13.303,
+    "levene_p": 1.8885578301561326e-14,
+    "classic_F": 110.14,
+    "classic_p": 7.036963098707189e-103,
+    "welch_F": 67.4,
+    "welch_df_num": 6.0,
+    "welch_df_denom": 106.38,
+    "welch_p": 5.415607637307141e-34,
+    "kruskal_H": 302.12,
+    "kruskal_p": 2.868407084569685e-62,
+    "eta_squared": 0.4351,
+    "omega_squared": 0.4309,
+    "r2_trans_only": 0.4351,
+    "r2_with_hybrid_disp_class": 0.727,
+    "hybrid_coef_mpg_hc3": 4.29,
+    "hybrid_share_pct_by_trans": {
+      "Automated Manual": 69.2,
+      "Automated Manual- Selectable (e.g. Automated Manual with paddles)": 27.4,
+      "Automatic": 21.4,
+      "Continuously Variable": 46.0,
+      "Manual": 0.0,
+      "Selectable Continuously Variable (e.g. CVT with paddles)": 32.5,
+      "Semi-Automatic": 23.8
+    },
+    "n_sig_pairs_holm_005": 15,
+    "n_total_pairs": 21
+  },
+  "historical_1984_2020_oos": {
+    "dataset": "big_epa_cars.csv (TidyTuesday EPA 1984-2020 mirror)",
+    "n_rows_clean": 37023,
+    "train_years": "1984-2014 (n=30168)",
+    "test_years": "2015-2020 (n=6855)",
+    "temporal_oos_gpm_rmse": 0.4406,
+    "temporal_oos_gpm_r2_trad": 0.83,
+    "temporal_oos_implied_mpg_rmse": 2.47,
+    "temporal_oos_mape_pct": 7.94
+  },
+  "epa_testcar_2020_2027": {
+    "n_clean_rows": 14379,
+    "n_train_2020_2024": 10015,
+    "n_cal_2025": 1648,
+    "n_test_2026_2027": 2716,
+    "best_model": "RandomForest (200 trees)",
+    "best_gpm_rmse": 0.2555,
+    "best_gpm_r2_trad": 0.9523,
+    "best_implied_mpg_rmse": 2.4,
+    "conformal_90_halfwidth_gpm": 0.2236,
+    "conformal_90_coverage_pct": 82.92,
+    "conformal_90_ftp_pct": 73.37,
+    "conformal_90_hwfet_pct": 92.32,
+    "top_features": [
+      {
+        "feature": "cycle",
+        "rmse_increase": 0.7227
+      },
+      {
+        "feature": "disp_l",
+        "rmse_increase": 0.3018
+      },
+      {
+        "feature": "rated_hp",
+        "rmse_increase": 0.2892
+      },
+      {
+        "feature": "road_load_hp_60",
+        "rmse_increase": 0.2339
+      },
+      {
+        "feature": "gears",
+        "rmse_increase": 0.0497
+      },
+      {
+        "feature": "trans_type",
+        "rmse_increase": 0.0357
+      },
+      {
+        "feature": "axle_ratio",
+        "rmse_increase": 0.0355
+      },
+      {
+        "feature": "hp_per_klb",
+        "rmse_increase": 0.035
+      }
+    ],
+    "worst_5_errors_2026_2027": [
+      {
+        "model_year": 2026,
+        "mfr_name": "BMW",
+        "model": "M5 Sedan",
+        "cycle": "FTP_CITY",
+        "etw_lbs": 5500,
+        "rated_hp": 577,
+        "fe_mpg": 11.6,
+        "gpm_100": 8.621,
+        "pred_gpm": 5.291,
+        "abs_err_gpm": 3.33
+      },
+      {
+        "model_year": 2027,
+        "mfr_name": "BMW",
+        "model": "M5 Sedan",
+        "cycle": "FTP_CITY",
+        "etw_lbs": 5500,
+        "rated_hp": 577,
+        "fe_mpg": 11.6,
+        "gpm_100": 8.621,
+        "pred_gpm": 5.291,
+        "abs_err_gpm": 3.33
+      },
+      {
+        "model_year": 2027,
+        "mfr_name": "Hyundai",
+        "model": "G80",
+        "cycle": "FTP_CITY",
+        "etw_lbs": 5000,
+        "rated_hp": 375,
+        "fe_mpg": 16.0,
+        "gpm_100": 6.25,
+        "pred_gpm": 4.414,
+        "abs_err_gpm": 1.836
+      },
+      {
+        "model_year": 2026,
+        "mfr_name": "Hyundai",
+        "model": "G80",
+        "cycle": "FTP_CITY",
+        "etw_lbs": 5000,
+        "rated_hp": 375,
+        "fe_mpg": 16.0,
+        "gpm_100": 6.25,
+        "pred_gpm": 4.414,
+        "abs_err_gpm": 1.836
+      },
+      {
+        "model_year": 2026,
+        "mfr_name": "Other",
+        "model": "Jesko Attack",
+        "cycle": "FTP_CITY",
+        "etw_lbs": 3750,
+        "rated_hp": 1280,
+        "fe_mpg": 11.6,
+        "gpm_100": 8.621,
+        "pred_gpm": 7.026,
+        "abs_err_gpm": 1.595
+      }
+    ]
+  },
+  "wti_retail_passthrough": {
+    "n_weeks": 1702,
+    "span": "1994-03-21 to 2026-12-21",
+    "gas_4w_cum_per_10bbl_wti": 0.2024,
+    "diesel_4w_cum_per_10bbl_wti": 0.2161,
+    "gas_r2": 0.4072,
+    "diesel_r2": 0.373,
+    "p95_52w_gas_spike_usd_gal": 0.99,
+    "p99_52w_gas_spike_usd_gal": 1.324,
+    "mean_26_27_annual_gal_15k_mi": 484.9,
+    "household_annual_cost_var95_usd": 480.0,
+    "household_annual_cost_var99_usd": 642.0
+  }
+}
