@@ -1,0 +1,169 @@
+{
+  "project": "EPA Fuel Economy & Energy Efficiency v2",
+  "team_attribution": "UNC STOR 320.002 Group 16 (Alexa Kislowski, Cooper Lair, Annabelle Lawson, Akshita Padala, Samay Suratwala)",
+  "v1_tautology_audit": {
+    "n_rows": 868,
+    "exact_formula_matches": 867,
+    "exact_match_pct": 99.88,
+    "formula_rmse_usd": 8.49,
+    "formula_mae_usd": 0.29,
+    "formula_r2_trad": 0.999883,
+    "univariate_inv_mpg_r2": 0.8991,
+    "fuel_prices_csv_verified": {
+      "Gasoline (Regular Unleaded Recommended)": 3.5,
+      "Gasoline (Mid Grade Unleaded Recommended)": 4.0,
+      "Diesel, ultra low sulfur (15 ppm, maximum)": 4.1,
+      "Gasoline (Premium Unleaded Recommended)": 4.25,
+      "Gasoline (Premium Unleaded Required)": 4.25
+    },
+    "outliers": [
+      {
+        "mfr_name": "Lotus",
+        "carline": "Emira",
+        "comb_fe": 19,
+        "fuel_usage_desc": "Gasoline (Regular Unleaded Recommended)",
+        "annual_fuel_cost": 2500,
+        "pred_formula": 2750.0,
+        "err": -250.0
+      }
+    ],
+    "premium_share_pct_by_class": {
+      "Other": 50.0,
+      "Passenger Car": 67.2,
+      "Performance/Small": 97.2,
+      "Pickup Truck": 8.5,
+      "SUV/Crossover": 42.4,
+      "Van/Minivan": 0.0
+    },
+    "premium_share_pct_by_drive": {
+      "2-Wheel Drive, Front": 19.1,
+      "2-Wheel Drive, Rear": 65.7,
+      "4-Wheel Drive": 37.1,
+      "All Wheel Drive": 67.7,
+      "Part-time 4-Wheel Drive": 2.0
+    },
+    "duplicate_full_rows": 3,
+    "n_placeholder_xx_mpg_rows": 3
+  },
+  "non_tautological_gpm_benchmark": {
+    "n_unique_rows": 865,
+    "n_train": 602,
+    "n_test": 263,
+    "n_train_carlines": 469,
+    "n_test_carlines": 201,
+    "best_model": "HistGBM (GroupKFold tuned)",
+    "best_gpm_rmse": 0.3254,
+    "best_gpm_r2_trad": 0.9182,
+    "best_implied_mpg_rmse": 1.48,
+    "bayesian_ridge_r2_trad": 0.8534,
+    "top_features": [
+      {
+        "feature": "engine_displacement",
+        "rmse_increase": 0.7820456825265573,
+        "std": 0.02468913766024048
+      },
+      {
+        "feature": "is_turbo_super",
+        "rmse_increase": 0.3120773706208408,
+        "std": 0.022726743301238514
+      },
+      {
+        "feature": "num_of_cylinders",
+        "rmse_increase": 0.1415471228365949,
+        "std": 0.020070932914161257
+      },
+      {
+        "feature": "hybrid_flag",
+        "rmse_increase": 0.11732298993909208,
+        "std": 0.009660595500796506
+      },
+      {
+        "feature": "mfr_name",
+        "rmse_increase": 0.10047979413897508,
+        "std": 0.013528872822403466
+      },
+      {
+        "feature": "fuel_grade",
+        "rmse_increase": 0.09493708264368617,
+        "std": 0.008724896692567678
+      }
+    ],
+    "scenarios": [
+      {
+        "Fuel_Price_USD_gal": 2.5,
+        "Mean_True_Annual_Cost_USD": 1717.0,
+        "Pred_RMSE_USD": 122.01,
+        "Pred_MAE_USD": 87.08,
+        "MAPE_pct": 4.95
+      },
+      {
+        "Fuel_Price_USD_gal": 3.5,
+        "Mean_True_Annual_Cost_USD": 2403.0,
+        "Pred_RMSE_USD": 170.81,
+        "Pred_MAE_USD": 121.91,
+        "MAPE_pct": 4.95
+      },
+      {
+        "Fuel_Price_USD_gal": 4.25,
+        "Mean_True_Annual_Cost_USD": 2918.0,
+        "Pred_RMSE_USD": 207.42,
+        "Pred_MAE_USD": 148.03,
+        "MAPE_pct": 4.95
+      },
+      {
+        "Fuel_Price_USD_gal": 5.0,
+        "Mean_True_Annual_Cost_USD": 3433.0,
+        "Pred_RMSE_USD": 244.02,
+        "Pred_MAE_USD": 174.15,
+        "MAPE_pct": 4.95
+      },
+      {
+        "Fuel_Price_USD_gal": 6.0,
+        "Mean_True_Annual_Cost_USD": 4120.0,
+        "Pred_RMSE_USD": 292.82,
+        "Pred_MAE_USD": 208.98,
+        "MAPE_pct": 4.95
+      }
+    ]
+  },
+  "transmission_inference": {
+    "n_obs": 865,
+    "n_groups": 7,
+    "levene_brown_forsythe_stat": 13.303,
+    "levene_p": 1.8885578301561326e-14,
+    "classic_F": 110.14,
+    "classic_p": 7.036963098707189e-103,
+    "welch_F": 67.4,
+    "welch_df_num": 6.0,
+    "welch_df_denom": 106.38,
+    "welch_p": 5.415607637307141e-34,
+    "kruskal_H": 302.12,
+    "kruskal_p": 2.868407084569685e-62,
+    "eta_squared": 0.4351,
+    "omega_squared": 0.4309,
+    "r2_trans_only": 0.4351,
+    "r2_with_hybrid_disp_class": 0.727,
+    "hybrid_coef_mpg_hc3": 4.29,
+    "hybrid_share_pct_by_trans": {
+      "Automated Manual": 69.2,
+      "Automated Manual- Selectable (e.g. Automated Manual with paddles)": 27.4,
+      "Automatic": 21.4,
+      "Continuously Variable": 46.0,
+      "Manual": 0.0,
+      "Selectable Continuously Variable (e.g. CVT with paddles)": 32.5,
+      "Semi-Automatic": 23.8
+    },
+    "n_sig_pairs_holm_005": 15,
+    "n_total_pairs": 21
+  },
+  "multiyear_temporal_oos": {
+    "dataset": "big_epa_cars.csv (TidyTuesday EPA 1984-2020 mirror)",
+    "n_rows_clean": 37023,
+    "train_years": "1984-2014 (n=30168)",
+    "test_years": "2015-2020 (n=6855)",
+    "temporal_oos_gpm_rmse": 0.4406,
+    "temporal_oos_gpm_r2_trad": 0.83,
+    "temporal_oos_implied_mpg_rmse": 2.47,
+    "temporal_oos_mape_pct": 7.94
+  }
+}

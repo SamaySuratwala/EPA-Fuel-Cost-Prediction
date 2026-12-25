@@ -1,0 +1,22 @@
+group_a,group_b,diff_mpg,welch_t,p_holm
+Automated Manual,Automated Manual- Selectable (e.g. Automated Manual with paddles),-2.26,-1.28,0.759203
+Automated Manual,Automatic,3.8,2.41,0.189753
+Automated Manual,Continuously Variable,-13.04,-6.76,4e-06
+Automated Manual,Manual,2.32,1.37,0.759203
+Automated Manual,Selectable Continuously Variable (e.g. CVT with paddles),-7.96,-4.63,0.001686
+Automated Manual,Semi-Automatic,1.8,1.15,0.759203
+Automated Manual- Selectable (e.g. Automated Manual with paddles),Automatic,6.07,6.86,0.0
+Automated Manual- Selectable (e.g. Automated Manual with paddles),Continuously Variable,-10.78,-7.59,0.0
+Automated Manual- Selectable (e.g. Automated Manual with paddles),Manual,4.58,4.23,0.0004
+Automated Manual- Selectable (e.g. Automated Manual with paddles),Selectable Continuously Variable (e.g. CVT with paddles),-5.7,-5.08,1.1e-05
+Automated Manual- Selectable (e.g. Automated Manual with paddles),Semi-Automatic,4.06,4.68,8.5e-05
+Automatic,Continuously Variable,-16.84,-14.3,0.0
+Automatic,Manual,-1.49,-2.03,0.239157
+Automatic,Selectable Continuously Variable (e.g. CVT with paddles),-11.77,-14.85,0.0
+Automatic,Semi-Automatic,-2.01,-5.74,0.0
+Continuously Variable,Manual,15.36,11.53,0.0
+Continuously Variable,Selectable Continuously Variable (e.g. CVT with paddles),5.08,3.72,0.00243
+Continuously Variable,Semi-Automatic,14.84,12.74,0.0
+Manual,Selectable Continuously Variable (e.g. CVT with paddles),-10.28,-10.2,0.0
+Manual,Semi-Automatic,-0.52,-0.73,0.759203
+Selectable Continuously Variable (e.g. CVT with paddles),Semi-Automatic,9.76,12.62,0.0

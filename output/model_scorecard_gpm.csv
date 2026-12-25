@@ -1,0 +1,7 @@
+Model,GPM_RMSE,GPM_MAE,GPM_R2_trad,GPM_cor2,GPM_MAPE_pct,Implied_MPG_RMSE,Implied_MPG_MAE
+HistGBM (GroupKFold tuned),0.3254,0.2322,0.9182,0.9187,4.95,1.48,1.11
+RandomForest (GroupKFold tuned),0.3345,0.2415,0.9136,0.9136,5.29,1.65,1.23
+OLS (drop=first),0.4216,0.3195,0.8627,0.8633,7.06,2.31,1.67
+RidgeCV (scaled),0.4243,0.3206,0.8609,0.8613,7.08,2.3,1.67
+Huber (robust linear),0.4263,0.3081,0.8596,0.862,6.71,2.25,1.59
+BayesianRidge (empirical Bayes),0.4356,0.3286,0.8534,0.8538,7.23,2.32,1.69
