@@ -212,6 +212,30 @@
     "p99_52w_gas_spike_usd_gal": 1.324,
     "mean_26_27_annual_gal_15k_mi": 484.9,
     "household_annual_cost_var95_usd": 480.0,
-    "household_annual_cost_var99_usd": 642.0
+    "household_annual_cost_var99_usd": 642.0,
+    "rockets_and_feathers_gas": {
+      "n_weeks": 1702,
+      "fast_2w_pos_per_10bbl": 0.1693,
+      "fast_2w_neg_per_10bbl": 0.1107,
+      "fast_2w_diff_usd_gal": 0.0585,
+      "fast_2w_wald_p": 0.0013,
+      "cum_4w_pos_per_10bbl": 0.2122,
+      "cum_4w_neg_per_10bbl": 0.2055,
+      "cum_4w_diff_usd_gal": 0.0066,
+      "cum_4w_wald_p": 0.7453,
+      "r2_asym": 0.436
+    },
+    "rockets_and_feathers_diesel": {
+      "n_weeks": 1702,
+      "fast_2w_pos_per_10bbl": 0.2093,
+      "fast_2w_neg_per_10bbl": 0.1069,
+      "fast_2w_diff_usd_gal": 0.1024,
+      "fast_2w_wald_p": 0.0002,
+      "cum_4w_pos_per_10bbl": 0.2394,
+      "cum_4w_neg_per_10bbl": 0.217,
+      "cum_4w_diff_usd_gal": 0.0223,
+      "cum_4w_wald_p": 0.4452,
+      "r2_asym": 0.4339
+    }
   }
 }

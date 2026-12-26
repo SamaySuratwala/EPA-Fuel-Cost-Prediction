@@ -349,6 +349,67 @@ def run_testcar_physics_and_conformal(df: pd.DataFrame) -> tuple[dict, pd.DataFr
     return meta, scorecard
 
 
+def estimate_rockets_and_feathers_asymmetry(
+    d_retail: pd.Series,
+    d_wti: pd.Series,
+    *,
+    n_lags: int = 4,
+) -> dict[str, float]:
+    """Borenstein-Cameron-Gilbert (1997 QJE) asymmetric pass-through test (Newey-West HAC).
+
+    Splits weekly crude changes into positive (d_wti >= 0) and negative (d_wti < 0) shocks
+    across lags 0..(n_lags-1) and runs formal Wald tests for:
+      - Immediate 2-week (lags 0..1) "rocket vs feather" speed asymmetry
+      - Cumulative 4-week (lags 0..3) pass-through asymmetry
+    """
+    pos = d_wti.clip(lower=0.0)
+    neg = d_wti.clip(upper=0.0)
+    cols: dict[str, pd.Series] = {"y": d_retail}
+    pos_names: list[str] = []
+    neg_names: list[str] = []
+    for k in range(n_lags):
+        pn = f"pos{k}"
+        nn = f"neg{k}"
+        cols[pn] = pos.shift(k)
+        cols[nn] = neg.shift(k)
+        pos_names.append(pn)
+        neg_names.append(nn)
+    df = pd.DataFrame(cols).dropna()
+    X = sm.add_constant(df[pos_names + neg_names])
+    res = sm.OLS(df["y"], X).fit(cov_type="HAC", cov_kwds={"maxlags": n_lags})
+
+    cum_pos = float(res.params[pos_names].sum() * 10.0)
+    cum_neg = float(res.params[neg_names].sum() * 10.0)
+    fast_pos = float(res.params[pos_names[:2]].sum() * 10.0)
+    fast_neg = float(res.params[neg_names[:2]].sum() * 10.0)
+
+    # Wald test H0: sum(pos) - sum(neg) = 0
+    r_cum = np.zeros(len(res.params), dtype=float)
+    r_fast = np.zeros(len(res.params), dtype=float)
+    param_idx = {name: i for i, name in enumerate(res.params.index)}
+    for pn, nn in zip(pos_names, neg_names):
+        r_cum[param_idx[pn]] = 1.0
+        r_cum[param_idx[nn]] = -1.0
+    for pn, nn in zip(pos_names[:2], neg_names[:2]):
+        r_fast[param_idx[pn]] = 1.0
+        r_fast[param_idx[nn]] = -1.0
+
+    w_cum = res.wald_test(r_cum.reshape(1, -1), scalar=True)
+    w_fast = res.wald_test(r_fast.reshape(1, -1), scalar=True)
+    return {
+        "n_weeks": len(df),
+        "fast_2w_pos_per_10bbl": round(fast_pos, 4),
+        "fast_2w_neg_per_10bbl": round(fast_neg, 4),
+        "fast_2w_diff_usd_gal": round(fast_pos - fast_neg, 4),
+        "fast_2w_wald_p": round(float(w_fast.pvalue), 4),
+        "cum_4w_pos_per_10bbl": round(cum_pos, 4),
+        "cum_4w_neg_per_10bbl": round(cum_neg, 4),
+        "cum_4w_diff_usd_gal": round(cum_pos - cum_neg, 4),
+        "cum_4w_wald_p": round(float(w_cum.pvalue), 4),
+        "r2_asym": round(float(res.rsquared), 4),
+    }
+
+
 def run_wti_retail_passthrough(fleet_gpm_26_27: float) -> dict:
     """Weekly EIA/FRED 1990-2026 WTI Crude -> U.S. Retail Gasoline/Diesel pass-through (Newey-West HAC)."""
     def _load(fn: str, col: str) -> pd.Series:
@@ -376,6 +437,8 @@ def run_wti_retail_passthrough(fleet_gpm_26_27: float) -> dict:
     res_d = sm.OLS(dm["d_die"], X).fit(cov_type="HAC", cov_kwds={"maxlags": 4})
     cum_gas_per_10 = float(res_g.params[["d_wti0", "d_wti1", "d_wti2", "d_wti3"]].sum() * 10.0)
     cum_die_per_10 = float(res_d.params[["d_wti0", "d_wti1", "d_wti2", "d_wti3"]].sum() * 10.0)
+    rf_gas = estimate_rockets_and_feathers_asymmetry(m["GASREGW"].diff(), m["DCOILWTICO"].diff(), n_lags=4)
+    rf_die = estimate_rockets_and_feathers_asymmetry(m["GASDESW"].diff(), m["DCOILWTICO"].diff(), n_lags=4)
 
     # 52-week retail gasoline price shock VaR -> annual household fuel-cost jump (15,000 mi/yr)
     gas_52w_chg = m["GASREGW"].diff(52).dropna()
@@ -422,6 +485,8 @@ def run_wti_retail_passthrough(fleet_gpm_26_27: float) -> dict:
         "mean_26_27_annual_gal_15k_mi": round(ann_gal, 1),
         "household_annual_cost_var95_usd": round(ann_gal * p95_spike, 0),
         "household_annual_cost_var99_usd": round(ann_gal * p99_spike, 0),
+        "rockets_and_feathers_gas": rf_gas,
+        "rockets_and_feathers_diesel": rf_die,
     }
 
 
