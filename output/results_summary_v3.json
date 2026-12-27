@@ -1,7 +1,7 @@
 {
-  "project": "EPA Fuel Economy & Energy Physics Engine v3",
-  "author_v3": "Samay Suratwala",
-  "origin_note": "Independently rebuilt from scratch from a Spring 2026 UNC STOR 320.002 Group 16 prompt (original course PDF listed Alexa Kislowski, Cooper Lair, Annabelle Lawson, Akshita Padala, Samay Suratwala; Antigravity assisted v2/v3 rebuild).",
+  "project": "EPA Fuel Economy & Energy Physics Engine v4",
+  "author_v4": "Samay Suratwala",
+  "origin_note": "Independently rebuilt from scratch from a Spring 2026 UNC STOR 320.002 Group 16 prompt (original course PDF listed Alexa Kislowski, Cooper Lair, Annabelle Lawson, Akshita Padala, Samay Suratwala; Antigravity assisted v2/v3/v4 rebuild).",
   "v1_tautology_audit": {
     "n_rows": 868,
     "exact_formula_matches": 867,
@@ -96,14 +96,161 @@
     "best_gpm_r2_trad": 0.9523,
     "best_implied_mpg_rmse": 2.4,
     "conformal_90_halfwidth_gpm": 0.2236,
+    "conformal_90_mean_width_gpm": 0.4472,
     "conformal_90_coverage_pct": 82.92,
     "conformal_90_ftp_pct": 73.37,
     "conformal_90_hwfet_pct": 92.32,
     "mondrian_q90_ftp_gpm": 0.3182,
     "mondrian_q90_hwfet_gpm": 0.1423,
+    "mondrian_90_mean_width_gpm": 0.4592,
     "mondrian_90_coverage_pct": 81.74,
     "mondrian_90_ftp_pct": 83.23,
     "mondrian_90_hwfet_pct": 80.26,
+    "cqr_conformal": {
+      "raw_quantile_90_coverage_pct": 75.48,
+      "raw_quantile_mean_width_gpm": 0.6406,
+      "cqr_margin_gpm": 0.0339,
+      "cqr_90_coverage_pct": 83.76,
+      "cqr_90_ftp_pct": 82.64,
+      "cqr_90_hwfet_pct": 84.87,
+      "cqr_mean_width_gpm": 0.7084,
+      "cqr_width_p90_over_p10": 5.08,
+      "mondrian_cqr_margins_gpm": {
+        "FTP_CITY": 0.0496,
+        "HWFE": 0.029
+      },
+      "mondrian_cqr_90_coverage_pct": 83.73,
+      "mondrian_cqr_90_ftp_pct": 83.68,
+      "mondrian_cqr_90_hwfet_pct": 83.77,
+      "mondrian_cqr_mean_width_gpm": 0.7191,
+      "mondrian_cqr_width_p90_over_p10": 5.42
+    },
+    "physical_pdp": {
+      "road_load_hp_60": {
+        "label": "60 mph Road-Load Power (HP)",
+        "grid": [
+          17.55654,
+          18.82755,
+          19.83734,
+          21.05718,
+          22.47212,
+          23.75536,
+          25.12544,
+          27.47631,
+          29.11193,
+          31.91781,
+          36.72701
+        ],
+        "mean_pred_gpm": [
+          3.1959,
+          3.2548,
+          3.3263,
+          3.3871,
+          3.5159,
+          3.5934,
+          3.6319,
+          3.7605,
+          3.8421,
+          3.9621,
+          4.1822
+        ],
+        "delta_gpm_p5_to_p95": 0.9863,
+        "avg_slope_gpm_per_unit": 0.051452
+      },
+      "etw_lbs": {
+        "label": "Equivalent Test Weight (lbs)",
+        "grid": [
+          3500.0,
+          3875.0,
+          4000.0,
+          4250.0,
+          4500.0,
+          4750.0,
+          5000.0,
+          5250.0,
+          5500.0,
+          6000.0,
+          6500.0
+        ],
+        "mean_pred_gpm": [
+          3.5913,
+          3.5855,
+          3.5858,
+          3.5868,
+          3.5888,
+          3.5858,
+          3.5778,
+          3.5702,
+          3.5386,
+          3.5363,
+          3.5916
+        ],
+        "delta_gpm_p5_to_p95": 0.0003,
+        "avg_slope_gpm_per_unit": 0.0
+      },
+      "coef_c": {
+        "label": "Aero Drag Coef C (lbf/mph^2)",
+        "grid": [
+          0.01873,
+          0.02013,
+          0.02174,
+          0.02291,
+          0.02449,
+          0.02613,
+          0.02804,
+          0.03044,
+          0.03288,
+          0.03582,
+          0.04115
+        ],
+        "mean_pred_gpm": [
+          3.5798,
+          3.5778,
+          3.5763,
+          3.5707,
+          3.5758,
+          3.5762,
+          3.571,
+          3.5789,
+          3.5674,
+          3.5845,
+          3.6193
+        ],
+        "delta_gpm_p5_to_p95": 0.0395,
+        "avg_slope_gpm_per_unit": 1.761414
+      },
+      "coef_a": {
+        "label": "Rolling Resistance Coef A (lbf)",
+        "grid": [
+          24.8435,
+          27.9202,
+          32.0778,
+          34.668,
+          37.0318,
+          39.535,
+          43.4041,
+          45.16,
+          48.3153,
+          55.2904,
+          68.015
+        ],
+        "mean_pred_gpm": [
+          3.4633,
+          3.4633,
+          3.5238,
+          3.5685,
+          3.574,
+          3.5864,
+          3.6155,
+          3.6159,
+          3.6141,
+          3.6746,
+          3.7999
+        ],
+        "delta_gpm_p5_to_p95": 0.3367,
+        "avg_slope_gpm_per_unit": 0.007798
+      }
+    },
     "top_features": [
       {
         "feature": "cycle",
@@ -198,6 +345,104 @@
         "gpm_100": 8.621,
         "pred_gpm": 7.026,
         "abs_err_gpm": 1.595
+      }
+    ]
+  },
+  "ev_wtw_carbon": {
+    "n_ev_dyno_rows": 1216,
+    "n_core_city_hwy_rows": 1170,
+    "n_matched_20f_cold_models": 10,
+    "median_bev_dyno_mpge": 126.5,
+    "median_bev_dyno_kwh_per_100mi": 26.64,
+    "iqr_bev_dyno_kwh_per_100mi": [
+      23.62,
+      29.59
+    ],
+    "median_std_ice_dyno_mpg": 30.2,
+    "median_high_eff_hev_dyno_mpg": 50.9,
+    "ice_ttw_gco2_mi": 294.3,
+    "ice_wtw_gco2_mi": 353.1,
+    "hev_wtw_gco2_mi": 209.5,
+    "breakeven_grid_vs_ice_gco2_kwh": 1123.2,
+    "breakeven_grid_vs_hev_gco2_kwh": 666.4,
+    "cold_20f_energy_increase_pct": 56.3,
+    "cold_20f_range_loss_pct": 36.0,
+    "assumptions": {
+      "epa_kwh_per_gal_gas": 33.705,
+      "epa_ttw_gco2_per_gal": 8887.0,
+      "wtw_gas_upstream_mult": 1.2,
+      "wtw_ev_charging_td_mult": 1.18,
+      "note": "All MPG/MPGe comparisons use identical unadjusted EPA 2-cycle dynamometer data; EPA 0.70 5-cycle label adjustment scales both ICE and BEV proportionally so WTW break-even thresholds remain invariant."
+    },
+    "bev_physics_model": {
+      "n_train_2020_2024": 860,
+      "n_test_2025_2027": 310,
+      "oos_wh_per_mi_rmse": 29.87,
+      "oos_r2": 0.6183,
+      "coef_wh_per_1000lbs": 18.88,
+      "coef_wh_per_hp_roadload": 11.34,
+      "coef_hwy_penalty_wh_mi": 17.7
+    },
+    "regional_wtw_comparison": [
+      {
+        "grid": "UK_NESO_Live",
+        "grid_gco2_kwh": 63.0,
+        "source": "UK NESO Carbon Intensity (CC BY 4.0)",
+        "bev_wtw_gco2_mi": 19.8,
+        "ice_wtw_gco2_mi": 353.1,
+        "hev_wtw_gco2_mi": 209.5,
+        "bev_vs_ice_reduction_pct": 94.4,
+        "bev_vs_hev_reduction_pct": 90.5
+      },
+      {
+        "grid": "US_ERCOT_EIA930",
+        "grid_gco2_kwh": 232.7,
+        "source": "US EIA-930 Hourly Fuel Mix (Public Domain)",
+        "bev_wtw_gco2_mi": 73.2,
+        "ice_wtw_gco2_mi": 353.1,
+        "hev_wtw_gco2_mi": 209.5,
+        "bev_vs_ice_reduction_pct": 79.3,
+        "bev_vs_hev_reduction_pct": 65.1
+      },
+      {
+        "grid": "US_CAISO_EIA930",
+        "grid_gco2_kwh": 264.7,
+        "source": "US EIA-930 Hourly Fuel Mix (Public Domain)",
+        "bev_wtw_gco2_mi": 83.2,
+        "ice_wtw_gco2_mi": 353.1,
+        "hev_wtw_gco2_mi": 209.5,
+        "bev_vs_ice_reduction_pct": 76.4,
+        "bev_vs_hev_reduction_pct": 60.3
+      },
+      {
+        "grid": "US_PJM_EIA930",
+        "grid_gco2_kwh": 289.1,
+        "source": "US EIA-930 Hourly Fuel Mix (Public Domain)",
+        "bev_wtw_gco2_mi": 90.9,
+        "ice_wtw_gco2_mi": 353.1,
+        "hev_wtw_gco2_mi": 209.5,
+        "bev_vs_ice_reduction_pct": 74.3,
+        "bev_vs_hev_reduction_pct": 56.6
+      },
+      {
+        "grid": "US_eGRID_Avg",
+        "grid_gco2_kwh": 370.0,
+        "source": "US EPA eGRID National Benchmark",
+        "bev_wtw_gco2_mi": 116.3,
+        "ice_wtw_gco2_mi": 353.1,
+        "hev_wtw_gco2_mi": 209.5,
+        "bev_vs_ice_reduction_pct": 67.1,
+        "bev_vs_hev_reduction_pct": 44.5
+      },
+      {
+        "grid": "Coal_Heavy_Stress",
+        "grid_gco2_kwh": 650.0,
+        "source": "Hypothetical Coal-Dominated Stress Grid",
+        "bev_wtw_gco2_mi": 204.4,
+        "ice_wtw_gco2_mi": 353.1,
+        "hev_wtw_gco2_mi": 209.5,
+        "bev_vs_ice_reduction_pct": 42.1,
+        "bev_vs_hev_reduction_pct": 2.5
       }
     ]
   },

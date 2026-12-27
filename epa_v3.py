@@ -45,6 +45,10 @@ from epa_v2 import (
     run_v1_tautology_audit,
     run_welch_transmission_inference,
 )
+from ev_wtw_carbon import (
+    load_official_ev_testcars_2020_2027,
+    run_ev_wtw_carbon_analysis,
+)
 
 ROOT = Path(__file__).resolve().parent
 DATA_DIR = ROOT / "data"
@@ -137,6 +141,142 @@ def load_official_testcars_2020_2027() -> pd.DataFrame:
     dedup_cols = ["model_year", "mfr_name", "model", "cycle", "disp_l", "rated_hp", "etw_lbs", "axle_ratio", "trans_type", "drive_desc"]
     clean = clean.drop_duplicates(subset=dedup_cols).reset_index(drop=True)
     return clean
+
+
+def fit_and_evaluate_cqr(
+    X_tr: pd.DataFrame,
+    y_tr: np.ndarray,
+    X_cal: pd.DataFrame,
+    y_cal: np.ndarray,
+    X_te: pd.DataFrame,
+    y_te: np.ndarray,
+    prep_tree: ColumnTransformer,
+    cal_cyc: np.ndarray,
+    te_cyc: np.ndarray,
+    alpha: float = 0.10,
+) -> dict:
+    """Conformalized Quantile Regression (Romano et al., 2019 NeurIPS): Global + Mondrian Cycle CQR.
+
+    Trains quantile HistGBM (alpha/2 and 1 - alpha/2) on train split only, computes exact
+    finite-sample nonconformity margin E_i = max(q_lo - y_i, y_i - q_hi) strictly on calibration
+    split, and evaluates heteroscedastic adaptive intervals on unseen future model years.
+    """
+    q_lo_pipe = Pipeline(
+        [
+            ("p", prep_tree),
+            (
+                "m",
+                HistGradientBoostingRegressor(
+                    loss="quantile",
+                    quantile=alpha / 2.0,
+                    max_iter=350,
+                    max_depth=7,
+                    learning_rate=0.05,
+                    l2_regularization=1.0,
+                    random_state=2026,
+                ),
+            ),
+        ]
+    ).fit(X_tr, y_tr)
+    q_hi_pipe = Pipeline(
+        [
+            ("p", prep_tree),
+            (
+                "m",
+                HistGradientBoostingRegressor(
+                    loss="quantile",
+                    quantile=1.0 - alpha / 2.0,
+                    max_iter=350,
+                    max_depth=7,
+                    learning_rate=0.05,
+                    l2_regularization=1.0,
+                    random_state=2026,
+                ),
+            ),
+        ]
+    ).fit(X_tr, y_tr)
+
+    cal_lo = q_lo_pipe.predict(X_cal)
+    cal_hi = np.maximum(q_hi_pipe.predict(X_cal), cal_lo)
+    te_lo = q_lo_pipe.predict(X_te)
+    te_hi = np.maximum(q_hi_pipe.predict(X_te), te_lo)
+
+    # Global CQR
+    scores_cal = np.maximum(cal_lo - y_cal, y_cal - cal_hi)
+    n_c = len(scores_cal)
+    q_lvl = min(1.0, np.ceil((n_c + 1) * (1.0 - alpha)) / n_c)
+    margin_glob = float(np.quantile(scores_cal, q_lvl))
+    cqr_lo = np.clip(te_lo - margin_glob, 0.5, 25.0)
+    cqr_hi = te_hi + margin_glob
+    cqr_w = cqr_hi - cqr_lo
+
+    # Mondrian Cycle-Conditional CQR
+    m_lo = np.empty_like(te_lo)
+    m_hi = np.empty_like(te_hi)
+    m_margins: dict[str, float] = {}
+    for cyc_name in ("FTP_CITY", "HWFE"):
+        sc_c = scores_cal[cal_cyc == cyc_name]
+        nc = len(sc_c)
+        ql = min(1.0, np.ceil((nc + 1) * (1.0 - alpha)) / nc)
+        mg = float(np.quantile(sc_c, ql))
+        m_margins[cyc_name] = round(mg, 4)
+        mask = te_cyc == cyc_name
+        m_lo[mask] = np.clip(te_lo[mask] - mg, 0.5, 25.0)
+        m_hi[mask] = te_hi[mask] + mg
+    mcqr_w = m_hi - m_lo
+
+    raw_cov = float(np.mean((y_te >= te_lo) & (y_te <= te_hi)) * 100.0)
+    cqr_cov = float(np.mean((y_te >= cqr_lo) & (y_te <= cqr_hi)) * 100.0)
+    cqr_ftp = float(np.mean(((y_te >= cqr_lo) & (y_te <= cqr_hi))[te_cyc == "FTP_CITY"]) * 100.0)
+    cqr_hwy = float(np.mean(((y_te >= cqr_lo) & (y_te <= cqr_hi))[te_cyc == "HWFE"]) * 100.0)
+    mcqr_cov = float(np.mean((y_te >= m_lo) & (y_te <= m_hi)) * 100.0)
+    mcqr_ftp = float(np.mean(((y_te >= m_lo) & (y_te <= m_hi))[te_cyc == "FTP_CITY"]) * 100.0)
+    mcqr_hwy = float(np.mean(((y_te >= m_lo) & (y_te <= m_hi))[te_cyc == "HWFE"]) * 100.0)
+
+    return {
+        "raw_quantile_90_coverage_pct": round(raw_cov, 2),
+        "raw_quantile_mean_width_gpm": round(float(np.mean(te_hi - te_lo)), 4),
+        "cqr_margin_gpm": round(margin_glob, 4),
+        "cqr_90_coverage_pct": round(cqr_cov, 2),
+        "cqr_90_ftp_pct": round(cqr_ftp, 2),
+        "cqr_90_hwfet_pct": round(cqr_hwy, 2),
+        "cqr_mean_width_gpm": round(float(np.mean(cqr_w)), 4),
+        "cqr_width_p90_over_p10": round(float(np.quantile(cqr_w, 0.90) / max(np.quantile(cqr_w, 0.10), 1e-6)), 2),
+        "mondrian_cqr_margins_gpm": m_margins,
+        "mondrian_cqr_90_coverage_pct": round(mcqr_cov, 2),
+        "mondrian_cqr_90_ftp_pct": round(mcqr_ftp, 2),
+        "mondrian_cqr_90_hwfet_pct": round(mcqr_hwy, 2),
+        "mondrian_cqr_mean_width_gpm": round(float(np.mean(mcqr_w)), 4),
+        "mondrian_cqr_width_p90_over_p10": round(float(np.quantile(mcqr_w, 0.90) / max(np.quantile(mcqr_w, 0.10), 1e-6)), 2),
+    }
+
+
+def compute_physical_pdp(est: Pipeline, X_te: pd.DataFrame) -> dict:
+    """1D held-out Partial Dependence curves for core mechanical engineering variables."""
+    sub = X_te.iloc[: min(600, len(X_te))].copy().reset_index(drop=True)
+    curves: dict[str, dict] = {}
+    for col, label in (
+        ("road_load_hp_60", "60 mph Road-Load Power (HP)"),
+        ("etw_lbs", "Equivalent Test Weight (lbs)"),
+        ("coef_c", "Aero Drag Coef C (lbf/mph^2)"),
+        ("coef_a", "Rolling Resistance Coef A (lbf)"),
+    ):
+        vals = sub[col].dropna().to_numpy(dtype=np.float64)
+        grid = np.quantile(vals, np.linspace(0.05, 0.95, 11))
+        means = []
+        for g in grid:
+            tmp = sub.copy()
+            tmp[col] = float(g)
+            means.append(float(np.mean(est.predict(tmp))))
+        slope = (means[-1] - means[0]) / max(float(grid[-1] - grid[0]), 1e-9)
+        curves[col] = {
+            "label": label,
+            "grid": [round(float(x), 5) for x in grid],
+            "mean_pred_gpm": [round(float(m), 4) for m in means],
+            "delta_gpm_p5_to_p95": round(float(means[-1] - means[0]), 4),
+            "avg_slope_gpm_per_unit": round(float(slope), 6),
+        }
+    return curves
 
 
 def run_testcar_physics_and_conformal(df: pd.DataFrame) -> tuple[dict, pd.DataFrame]:
@@ -280,6 +420,10 @@ def run_testcar_physics_and_conformal(df: pd.DataFrame) -> tuple[dict, pd.DataFr
     imp_df = pd.DataFrame({"feature": feat_cols, "rmse_increase": pi.importances_mean}).sort_values("rmse_increase", ascending=False)
     imp_df.to_csv(OUT_DIR / "testcar_permutation_importance.csv", index=False)
 
+    # v4: Conformalized Quantile Regression (CQR) + Held-Out Mechanical Partial Dependence
+    cqr_res = fit_and_evaluate_cqr(X_tr, y_tr, X_cal, y_cal, X_te, y_te, prep_tree, cal_cyc, te_cyc, alpha=0.10)
+    pdp_res = compute_physical_pdp(fitted["HistGBM (direct)"], X_te)
+
     # Figures: Temporal OOS Scorecard + Split-Conformal Coverage
     fig, axes = plt.subplots(1, 2, figsize=(12, 4.6))
     y_p = np.arange(len(scorecard))
@@ -335,14 +479,18 @@ def run_testcar_physics_and_conformal(df: pd.DataFrame) -> tuple[dict, pd.DataFr
         "best_gpm_r2_trad": float(scorecard.iloc[0]["GPM_R2_trad"]),
         "best_implied_mpg_rmse": float(scorecard.iloc[0]["Implied_MPG_RMSE"]),
         "conformal_90_halfwidth_gpm": round(q90, 4),
+        "conformal_90_mean_width_gpm": round(float(np.mean(hi90 - lo90)), 4),
         "conformal_90_coverage_pct": round(cov90, 2),
         "conformal_90_ftp_pct": round(cov_ftp, 2),
         "conformal_90_hwfet_pct": round(cov_hwy, 2),
         "mondrian_q90_ftp_gpm": round(mond_q90["FTP_CITY"], 4),
         "mondrian_q90_hwfet_gpm": round(mond_q90["HWFE"], 4),
+        "mondrian_90_mean_width_gpm": round(float(np.mean(hi90_m - lo90_m)), 4),
         "mondrian_90_coverage_pct": round(cov90_m, 2),
         "mondrian_90_ftp_pct": round(cov_ftp_m, 2),
         "mondrian_90_hwfet_pct": round(cov_hwy_m, 2),
+        "cqr_conformal": cqr_res,
+        "physical_pdp": pdp_res,
         "top_features": imp_df.head(8).round(4).to_dict(orient="records"),
         "worst_5_errors_2026_2027": worst5,
     }
@@ -490,16 +638,85 @@ def run_wti_retail_passthrough(fleet_gpm_26_27: float) -> dict:
     }
 
 
+def plot_v4_cqr_pdp_ev_wtw(tc_meta: dict, ev_wtw: dict) -> None:
+    """3-panel v4 figure: Adaptive CQR Efficiency, Mechanical PDP, & EV Well-to-Wheels Grid Carbon."""
+    cqr = tc_meta["cqr_conformal"]
+    pdp = tc_meta["physical_pdp"]
+    fig, axes = plt.subplots(1, 3, figsize=(14.5, 4.4))
+
+    # Panel A: Conformal Methods Width & Coverage on Unseen MY 2026-27
+    methods = ["Global\nSplit", "Mondrian\nSplit", "Global\nCQR", "Mondrian\nCQR"]
+    covs = [
+        tc_meta["conformal_90_coverage_pct"],
+        tc_meta["mondrian_90_coverage_pct"],
+        cqr["cqr_90_coverage_pct"],
+        cqr["mondrian_cqr_90_coverage_pct"],
+    ]
+    widths = [
+        tc_meta["conformal_90_mean_width_gpm"],
+        tc_meta["mondrian_90_mean_width_gpm"],
+        cqr["cqr_mean_width_gpm"],
+        cqr["mondrian_cqr_mean_width_gpm"],
+    ]
+    xp = np.arange(len(methods))
+    b1 = axes[0].bar(xp - 0.18, covs, width=0.35, color="#1f4e79", label="MY26-27 Coverage (%)")
+    axes[0].axhline(90.0, color="#dc2626", ls="--", lw=1.0, label="Nominal 90%")
+    ax0r = axes[0].twinx()
+    ax0r.bar(xp + 0.18, widths, width=0.35, color="#0f766e", alpha=0.82, label="Mean Width (GPM)")
+    axes[0].set_xticks(xp)
+    axes[0].set_xticklabels(methods, fontsize=8.0)
+    axes[0].set_ylim(60, 102)
+    axes[0].set_ylabel("Coverage (%)")
+    ax0r.set_ylabel("Mean 90% PI Width (GPM)", color="#0f766e")
+    axes[0].set_title(f"Adaptive CQR vs Split Conformal\n(CQR P90/P10 Width Ratio = {cqr['cqr_width_p90_over_p10']}x)")
+    l1, lb1 = axes[0].get_legend_handles_labels()
+    l2, lb2 = ax0r.get_legend_handles_labels()
+    axes[0].legend(l1 + l2, lb1 + lb2, loc="lower left", fontsize=7.0)
+    del b1
+
+    # Panel B: Mechanical Partial Dependence (ETW lbs & Road-Load HP_60)
+    etw_c = pdp["etw_lbs"]
+    rl_c = pdp["road_load_hp_60"]
+    q_x = np.linspace(5, 95, len(etw_c["grid"]))
+    axes[1].plot(q_x, etw_c["mean_pred_gpm"], marker="o", lw=1.8, color="#1d4ed8", label=f"ETW lbs (d={etw_c['delta_gpm_p5_to_p95']:+.3f} GPM)")
+    axes[1].plot(q_x, rl_c["mean_pred_gpm"], marker="s", lw=1.8, color="#d97706", label=f"Road-Load HP_60 (d={rl_c['delta_gpm_p5_to_p95']:+.3f} GPM)")
+    axes[1].plot(q_x, pdp["coef_c"]["mean_pred_gpm"], marker="^", lw=1.4, color="#059669", label=f"Aero Coef C (d={pdp['coef_c']['delta_gpm_p5_to_p95']:+.3f} GPM)")
+    axes[1].set_xlabel("Feature Distribution Percentile (MY 2026-27)")
+    axes[1].set_ylabel("Mean Predicted Fuel Intensity (GPM)")
+    axes[1].set_title("Held-Out Physical Partial Dependence (HistGBM)")
+    axes[1].legend(loc="upper left", fontsize=7.3)
+
+    # Panel C: Well-to-Wheels gCO2/mile across live regional grids
+    rows = ev_wtw["regional_wtw_comparison"]
+    g_lbls = [r["grid"].replace("_EIA930", "").replace("_Live", "").replace("_", "\n") for r in rows]
+    bev_g = [r["bev_wtw_gco2_mi"] for r in rows]
+    xg = np.arange(len(rows))
+    axes[2].bar(xg, bev_g, color=["#059669" if v < ev_wtw["hev_wtw_gco2_mi"] else "#d97706" for v in bev_g], alpha=0.88, label=f"BEV WTW ({ev_wtw['median_bev_dyno_kwh_per_100mi']} kWh/100mi)")
+    axes[2].axhline(ev_wtw["ice_wtw_gco2_mi"], color="#dc2626", ls="--", lw=1.4, label=f"ICE WTW ({ev_wtw['median_std_ice_dyno_mpg']} MPG: {ev_wtw['ice_wtw_gco2_mi']} g/mi)")
+    axes[2].axhline(ev_wtw["hev_wtw_gco2_mi"], color="#1d4ed8", ls=":", lw=1.4, label=f"Hybrid WTW ({ev_wtw['median_high_eff_hev_dyno_mpg']} MPG: {ev_wtw['hev_wtw_gco2_mi']} g/mi)")
+    axes[2].set_xticks(xg)
+    axes[2].set_xticklabels(g_lbls, fontsize=7.5)
+    axes[2].set_ylabel("Well-to-Wheels Emissions (gCO2 / mile)")
+    axes[2].set_title(f"EPA MY2020-27 BEV vs ICE/Hybrid WTW\n(Break-even vs ICE: {ev_wtw['breakeven_grid_vs_ice_gco2_kwh']:.0f} gCO2/kWh)")
+    axes[2].legend(loc="upper left", fontsize=7.0)
+
+    fig.tight_layout()
+    fig.savefig(OUT_DIR / "fig_epa_v4_cqr_pdp_ev_wtw.png", bbox_inches="tight")
+    plt.close(fig)
+
+
 def export_pdf(summary: dict) -> None:
     pdf_path = OUT_DIR / "EPA_v3_Technical_Report.pdf"
     tc = summary["epa_testcar_2020_2027"]
+    cqr = tc["cqr_conformal"]
+    ev = summary["ev_wtw_carbon"]
     v1 = summary["v1_tautology_audit"]
     wp = summary["wti_retail_passthrough"]
     with PdfPages(pdf_path) as pdf:
         fig = plt.figure(figsize=(8.5, 11))
-        fig.text(0.08, 0.92, "EPA Fuel Economy & Energy Physics Engine v3", fontsize=18, fontweight="bold", color="#0f172a")
-        fig.text(0.08, 0.885, "Official MY 2020–2027 Dynamometer Data, Split-Conformal ML & WTI Pass-Through", fontsize=11, color="#475569")
-        fig.text(0.08, 0.855, "Author (Solo v3 Engineering Rebuild): Samay Suratwala  |  December 25, 2026", fontsize=9.5, color="#334155")
+        fig.text(0.08, 0.92, "EPA Fuel Economy & Energy Physics Engine v4", fontsize=18, fontweight="bold", color="#0f172a")
+        fig.text(0.08, 0.885, "MY 2020-2027 Dyno ML, Adaptive CQR, EV Well-to-Wheels Grid Carbon & WTI Pass-Through", fontsize=10.5, color="#475569")
+        fig.text(0.08, 0.855, "Author (Solo v4 Engineering Rebuild): Samay Suratwala  |  December 27, 2026", fontsize=9.5, color="#334155")
         txt = (
             "1. Forensic Audit of v1 Target Tautology (2025 FE Guide, n=868):\n"
             f"   round_half_even_50(15000 * p_fuel / comb_fe) => {v1['exact_formula_matches']}/{v1['n_rows']} ({v1['exact_match_pct']}%) exact,\n"
@@ -508,24 +725,35 @@ def export_pdf(summary: dict) -> None:
             f"   Train MY2020-24 (n={tc['n_train_2020_2024']}) | Cal MY2025 (n={tc['n_cal_2025']}) | Future Test MY2026-27 (n={tc['n_test_2026_2027']})\n"
             f"   Best Model: {tc['best_model']}\n"
             f"     GPM RMSE={tc['best_gpm_rmse']} | Trad R2={tc['best_gpm_r2_trad']} | Implied MPG RMSE={tc['best_implied_mpg_rmse']}\n"
-            f"   Global Split-Conformal 90% PI (cal=MY2025 only):\n"
-            f"     Half-width +/-{tc['conformal_90_halfwidth_gpm']} GPM | MY2026-27 Coverage={tc['conformal_90_coverage_pct']}% (FTP {tc['conformal_90_ftp_pct']}%, HWFET {tc['conformal_90_hwfet_pct']}%)\n"
-            f"   Mondrian Cycle-Conditional Conformal 90% PI (fixes city undercoverage):\n"
-            f"     FTP +/-{tc['mondrian_q90_ftp_gpm']} GPM ({tc['mondrian_90_ftp_pct']}%) | HWFET +/-{tc['mondrian_q90_hwfet_gpm']} GPM ({tc['mondrian_90_hwfet_pct']}%) | Overall {tc['mondrian_90_coverage_pct']}%\n\n"
-            "3. Commodity / Refined-Products Pass-Through (EIA/FRED 1994-2026):\n"
+            f"   Uncertainty Quantification on Unseen MY 2026-27 (Calibrated Strictly on MY 2025):\n"
+            f"     Global Split 90% PI:   cov={tc['conformal_90_coverage_pct']}% (FTP {tc['conformal_90_ftp_pct']}%, HWFET {tc['conformal_90_hwfet_pct']}%) | width={tc['conformal_90_mean_width_gpm']} GPM\n"
+            f"     Mondrian Split 90% PI: cov={tc['mondrian_90_coverage_pct']}% (FTP {tc['mondrian_90_ftp_pct']}%, HWFET {tc['mondrian_90_hwfet_pct']}%) | width={tc['mondrian_90_mean_width_gpm']} GPM\n"
+            f"     Global CQR 90% PI:     cov={cqr['cqr_90_coverage_pct']}% (FTP {cqr['cqr_90_ftp_pct']}%, HWFET {cqr['cqr_90_hwfet_pct']}%) | width={cqr['cqr_mean_width_gpm']} GPM (P90/P10={cqr['cqr_width_p90_over_p10']}x)\n"
+            f"     Mondrian CQR 90% PI:   cov={cqr['mondrian_cqr_90_coverage_pct']}% (FTP {cqr['mondrian_cqr_90_ftp_pct']}%, HWFET {cqr['mondrian_cqr_90_hwfet_pct']}%) | width={cqr['mondrian_cqr_mean_width_gpm']} GPM\n\n"
+            "3. Official EPA MY 2020-27 BEV Dyno & Well-to-Wheels Grid-Carbon Module:\n"
+            f"   BEV Dyno Rows: n={ev['n_ev_dyno_rows']} | Median BEV={ev['median_bev_dyno_mpge']} MPGe ({ev['median_bev_dyno_kwh_per_100mi']} kWh/100mi)\n"
+            f"   WTW Break-Even Grid Carbon: vs ICE ({ev['median_std_ice_dyno_mpg']} MPG) = {ev['breakeven_grid_vs_ice_gco2_kwh']:.0f} gCO2/kWh | vs Hybrid ({ev['median_high_eff_hev_dyno_mpg']} MPG) = {ev['breakeven_grid_vs_hev_gco2_kwh']:.0f} gCO2/kWh\n"
+            f"   20F Cold-Weather Dyno Penalty (n={ev['n_matched_20f_cold_models']} matched models): +{ev['cold_20f_energy_increase_pct']}% energy / -{ev['cold_20f_range_loss_pct']}% range\n\n"
+            "4. Commodity / Refined-Products Pass-Through (EIA/FRED 1994-2026):\n"
             f"   WTI -> Regular Gas (4w cum per +$10/bbl): +${wp['gas_4w_cum_per_10bbl_wti']:.3f}/gal (R2={wp['gas_r2']})\n"
             f"   WTI -> ULSD Diesel (4w cum per +$10/bbl): +${wp['diesel_4w_cum_per_10bbl_wti']:.3f}/gal (R2={wp['diesel_r2']})\n"
             f"   52-week Gas Spike P95=+${wp['p95_52w_gas_spike_usd_gal']}/gal => Household Annual Fuel-Cost VaR95=+${wp['household_annual_cost_var95_usd']:.0f}/yr\n\n"
             "Origin & Disclosure:\n"
             "   Independently rebuilt from scratch from a Spring 2026 UNC STOR 320.002 Group 16 prompt\n"
             "   (original v1 course PDF included Alexa Kislowski, Cooper Lair [RQ2], Annabelle Lawson [RQ1], Akshita Padala).\n"
-            "   All v2/v3 code, official MY2020-2027 EPA dyno pipeline, physics/conformal modeling, WTI pass-through,\n"
+            "   All v2/v3/v4 code, MY2020-2027 ICE+EV dyno pipeline, CQR, WTW grid-carbon, WTI pass-through,\n"
             "   tests & CI are Samay Suratwala's solo work, assisted by Antigravity."
         )
-        fig.text(0.08, 0.80, txt, fontsize=8.7, va="top", family="monospace", color="#1e293b")
+        fig.text(0.08, 0.80, txt, fontsize=8.1, va="top", family="monospace", color="#1e293b")
         pdf.savefig(fig)
         plt.close(fig)
-        for fn in ("fig_epa_v3_temporal_oos.png", "fig_epa_v3_conformal.png", "fig_epa_v3_wti_passthrough.png", "fig_epa_v2_benchmark.png"):
+        for fn in (
+            "fig_epa_v3_temporal_oos.png",
+            "fig_epa_v3_conformal.png",
+            "fig_epa_v4_cqr_pdp_ev_wtw.png",
+            "fig_epa_v3_wti_passthrough.png",
+            "fig_epa_v2_benchmark.png",
+        ):
             fp = OUT_DIR / fn
             if fp.exists():
                 fig = plt.figure(figsize=(10.5, 6.2))
@@ -546,25 +774,34 @@ def main() -> int:
 
     tc_df = load_official_testcars_2020_2027()
     tc_meta, tc_sc = run_testcar_physics_and_conformal(tc_df)
+    ev_df = load_official_ev_testcars_2020_2027(TESTCAR_DIR)
+    ev_wtw = run_ev_wtw_carbon_analysis(ev_df, tc_df)
+    plot_v4_cqr_pdp_ev_wtw(tc_meta, ev_wtw)
     fleet_gpm = float(tc_df.loc[tc_df["model_year"] >= 2026, "gpm_100"].mean())
     wti_res = run_wti_retail_passthrough(fleet_gpm)
 
     summary = {
-        "project": "EPA Fuel Economy & Energy Physics Engine v3",
-        "author_v3": "Samay Suratwala",
-        "origin_note": "Independently rebuilt from scratch from a Spring 2026 UNC STOR 320.002 Group 16 prompt (original course PDF listed Alexa Kislowski, Cooper Lair, Annabelle Lawson, Akshita Padala, Samay Suratwala; Antigravity assisted v2/v3 rebuild).",
+        "project": "EPA Fuel Economy & Energy Physics Engine v4",
+        "author_v4": "Samay Suratwala",
+        "origin_note": "Independently rebuilt from scratch from a Spring 2026 UNC STOR 320.002 Group 16 prompt (original course PDF listed Alexa Kislowski, Cooper Lair, Annabelle Lawson, Akshita Padala, Samay Suratwala; Antigravity assisted v2/v3/v4 rebuild).",
         "v1_tautology_audit": v1_audit,
         "transmission_inference_2025": inf25,
         "historical_1984_2020_oos": hist_multi,
         "epa_testcar_2020_2027": tc_meta,
+        "ev_wtw_carbon": ev_wtw,
         "wti_retail_passthrough": wti_res,
     }
     (OUT_DIR / "results_summary_v3.json").write_text(json.dumps(summary, indent=2), encoding="utf-8")
     export_pdf(summary)
-    print("=== EPA FUEL V3 COMPLETE ===")
+    cqr = tc_meta["cqr_conformal"]
+    print("=== EPA FUEL V4 COMPLETE ===")
     print(f"Official EPA Dyno MY2020-2027: n={tc_meta['n_clean_rows']} (tr={tc_meta['n_train_2020_2024']}, cal25={tc_meta['n_cal_2025']}, te26-27={tc_meta['n_test_2026_2027']})")
     print(tc_sc.to_string(index=False))
-    print(f"Split-Conformal 90% PI: +/-{tc_meta['conformal_90_halfwidth_gpm']} GPM | MY26-27 cov={tc_meta['conformal_90_coverage_pct']}% (FTP {tc_meta['conformal_90_ftp_pct']}%, HWFET {tc_meta['conformal_90_hwfet_pct']}%)")
+    print(f"Global Split 90% PI:   cov={tc_meta['conformal_90_coverage_pct']}% | width={tc_meta['conformal_90_mean_width_gpm']} GPM")
+    print(f"Mondrian Split 90% PI: cov={tc_meta['mondrian_90_coverage_pct']}% | width={tc_meta['mondrian_90_mean_width_gpm']} GPM")
+    print(f"Global CQR 90% PI:     cov={cqr['cqr_90_coverage_pct']}% (FTP {cqr['cqr_90_ftp_pct']}%, HWFET {cqr['cqr_90_hwfet_pct']}%) | width={cqr['cqr_mean_width_gpm']} GPM (P90/P10={cqr['cqr_width_p90_over_p10']}x)")
+    print(f"Mondrian CQR 90% PI:   cov={cqr['mondrian_cqr_90_coverage_pct']}% (FTP {cqr['mondrian_cqr_90_ftp_pct']}%, HWFET {cqr['mondrian_cqr_90_hwfet_pct']}%) | width={cqr['mondrian_cqr_mean_width_gpm']} GPM")
+    print(f"EV Dyno MY2020-27: n={ev_wtw['n_ev_dyno_rows']} | med={ev_wtw['median_bev_dyno_mpge']} MPGe ({ev_wtw['median_bev_dyno_kwh_per_100mi']} kWh/100mi) | Break-even vs ICE={ev_wtw['breakeven_grid_vs_ice_gco2_kwh']} / vs HEV={ev_wtw['breakeven_grid_vs_hev_gco2_kwh']} gCO2/kWh | 20F penalty=+{ev_wtw['cold_20f_energy_increase_pct']}%")
     print(f"WTI Pass-Through ({wti_res['span']}): Gas +${wti_res['gas_4w_cum_per_10bbl_wti']:.3f}/gal (R2={wti_res['gas_r2']}) | Diesel +${wti_res['diesel_4w_cum_per_10bbl_wti']:.3f}/gal (R2={wti_res['diesel_r2']}) | VaR95=+${wti_res['household_annual_cost_var95_usd']:.0f}/yr")
     return 0
 
