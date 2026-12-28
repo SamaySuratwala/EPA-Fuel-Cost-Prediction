@@ -42,6 +42,7 @@ Official EPA MY 2020-2027 ICE + BEV Federal Dynamometer ML, Physics-Residual Gra
 ## Artifacts and Reproducibility
 
 * **Multi-Page Vector PDF Report:** `output/EPA_v3_Technical_Report.pdf`
+* **Interactive Zero-Dependency Motomachi HTML Explorer:** `output/interactive_ev_explorer.html` (generated via `python build_interactive_ui.py`; live cold-weather `0F-95F`, grid carbon & fuel-cost breakeven simulator)
 * **Key Figures:** `fig_epa_v3_temporal_oos.png`, `fig_epa_v3_conformal.png`, `fig_epa_v4_cqr_pdp_ev_wtw.png`, `fig_epa_v3_wti_passthrough.png`, `fig_epa_v2_benchmark.png`
 * **Data Sources (official public government feeds):** `epa.gov` `20tstcar` through `27-testcar` `.xlsx` (MY 2020-2027 ICE & Electricity tests), `fe_guide_2025.csv`, FRED/EIA `GASREGW`, `GASDESW`, `GASPRMW`, `DCOILWTICO`, UK NESO (CC BY 4.0) & US EIA-930 (Public Domain) grid carbon snapshots. (`data/big_epa_cars.csv` is `.gitignore`d.)
 * **Run:**
