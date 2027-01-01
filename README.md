@@ -44,6 +44,7 @@ Official EPA MY 2020-2027 ICE + BEV Federal Dynamometer ML, Physics-Residual Gra
 * **Multi-Page Vector PDF Report:** `output/EPA_v3_Technical_Report.pdf`
 * **Interactive Zero-Dependency Motomachi HTML Explorer:** `output/interactive_ev_explorer.html` (generated via `python build_interactive_ui.py`; live cold-weather `0F-95F`, grid carbon & fuel-cost breakeven simulator)
 * **Key Figures:** `fig_epa_v3_temporal_oos.png`, `fig_epa_v3_conformal.png`, `fig_epa_v4_cqr_pdp_ev_wtw.png`, `fig_epa_v3_wti_passthrough.png`, `fig_epa_v2_benchmark.png`
+* **Key Outputs:** `output/results_summary_v3.json` is the current v4 master ledger (`output/results_summary.json` is retained from `epa_v2.py`).
 * **Data Sources (official public government feeds):** `epa.gov` `20tstcar` through `27-testcar` `.xlsx` (MY 2020-2027 ICE & Electricity tests), `fe_guide_2025.csv`, FRED/EIA `GASREGW`, `GASDESW`, `GASPRMW`, `DCOILWTICO`, UK NESO (CC BY 4.0) & US EIA-930 (Public Domain) grid carbon snapshots. (`data/big_epa_cars.csv` is `.gitignore`d.)
 * **Run:**
   ```bash
@@ -53,5 +54,6 @@ Official EPA MY 2020-2027 ICE + BEV Federal Dynamometer ML, Physics-Residual Gra
   python -u epa_v3.py
   ```
 
-## Provenance and License
-Independently rebuilt and extended solo from a Spring 2026 UNC `STOR 320.002` Group 16 prompt (the original v1 course PDF listed Alexa Kislowski, Cooper Lair, Annabelle Lawson, Akshita Padala, and Samay Suratwala; AI coding tools assisted the v2/v3/v4 engineering rebuild). MIT License: see [LICENSE](LICENSE).
+## Cross-Platform Unification, Provenance, and License
+* **Cross-Platform Unification:** Extended in [`phys-quant-engine`](https://github.com/SamaySuratwala/phys-quant-engine) **Gen 5.2 Fusion B** (7-grid winter CDS ERA5 + live EIA retail + FRED `GASREGW` matrix): BEVs beat the `50.9 MPG` HEV benchmark on winter CO2 across **`7/7`** grids, while beating winter operating cost in **`1/7`** (`UK_NESO_Live` only).
+* **Provenance & License:** Independently rebuilt and extended solo from a Spring 2026 UNC `STOR 320.002` Group 16 prompt (the original v1 course PDF listed Alexa Kislowski, Cooper Lair, Annabelle Lawson, Akshita Padala, and Samay Suratwala; AI coding tools assisted the v2/v3/v4 engineering rebuild). MIT License: see [LICENSE](LICENSE).

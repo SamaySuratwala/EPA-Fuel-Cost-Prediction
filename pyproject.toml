@@ -1,3 +1,13 @@
+[project]
+name = "epa-fuel-v2"
+version = "4.0.0"
+description = "EPA Fuel Economy & Energy Physics Engine v4: MY 2020-2027 Dyno ML, Adaptive CQR, BEV WTW Grid Carbon, and Asymmetric WTI Pass-Through"
+requires-python = ">=3.11"
+
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 pythonpath = ["."]
+
+[tool.ruff]
+line-length = 120
+target-version = "py312"

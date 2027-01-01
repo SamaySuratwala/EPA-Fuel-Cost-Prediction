@@ -1,4 +1,4 @@
-"""EPA Fuel Economy & Energy Physics Engine v3 (Official EPA MY 2020-2027 Dynamometer Lab + Conformal ML + WTI Pass-Through).
+"""EPA Fuel Economy & Energy Physics Engine v4 (Official EPA MY 2020-2027 ICE + BEV Dyno Lab + Adaptive CQR + WTI Pass-Through).
 
 Standalone solo engineering rebuild extending epa_v2.py with:
   1. Official EPA Test Car List XLSX ingestion (MY 2020 through MY 2027 — live from epa.gov!).
@@ -6,10 +6,14 @@ Standalone solo engineering rebuild extending epa_v2.py with:
      Coastdown Rolling Resistance (A, lbf), Drivetrain Drag (B, lbf/mph), Aero Drag (C, lbf/mph^2),
      and exact 60 mph road-load power P_60 = (A + 60 B + 3600 C) * 60 / 375 (HP).
   3. Strict chronological split: Train MY 2020-2024 -> Calibrate MY 2025 -> Future Test MY 2026-2027!
-  4. Physics-Residual HistGBM benchmarked against pure Physics Linear, RidgeCV, Huber, RandomForest & HistGBM.
-  5. Distribution-free Split-Conformal 90% Prediction Intervals verified on unseen MY 2026-2027 cars.
-  6. EIA/FRED 1990-2026 WTI Crude -> Weekly Retail Gasoline/Diesel Pass-Through (HAC OLS) & Fuel-Cost VaR.
-  7. Multi-page vector PDF Technical Report (output/EPA_v3_Technical_Report.pdf).
+  4. Physics-Residual HistGBM benchmarked against pure Physics Linear, RidgeCV, Huber, RandomForest & HistGBM,
+     plus 1D mechanical partial dependence profiles.
+  5. Distribution-free Global/Mondrian Split-Conformal & Adaptive Conformalized Quantile Regression (CQR)
+     90% Prediction Intervals verified on unseen MY 2026-2027 cars.
+  6. Official MY 2020-2027 BEV dyno physics, 20F cold-weather range loss, and WTW grid-carbon break-evens.
+  7. EIA/FRED 1994-2026 WTI Crude -> Weekly Retail Gasoline/Diesel Pass-Through (symmetric & asymmetric
+     rockets-and-feathers HAC Wald tests) and Fuel-Cost VaR.
+  8. Multi-page vector PDF Technical Report (output/EPA_v3_Technical_Report.pdf; filename kept stable for links).
 """
 
 from __future__ import annotations
